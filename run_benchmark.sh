@@ -170,7 +170,44 @@ echo "✔ FT-Serverless Edge complete."
 # ---------------------------------------------------------
 cd "$ROOT_DIR/plots"
 python3 generate_plots.py
+
+# ---------------------------------------------------------
+# Auto-check: verify SGX provenance and TEE hardware
+# ---------------------------------------------------------
 echo ""
 echo "=========================================="
-echo "    Benchmark complete."
+echo "    Post-run verification"
 echo "=========================================="
+TESTS_DIR="$ROOT_DIR/schemes/plosha_rmfr/src/tests"
+POST_RUN_FAIL=0
+
+echo ""
+echo "--- T1+T6: SGX provenance (execution_mode + clean commit) ---"
+if bash "$TESTS_DIR/test_sgx_provenance.sh" "$ROOT_DIR/schemes/plosha_rmfr"; then
+    echo "✔ T1+T6 passed"
+else
+    echo "✘ T1+T6 FAILED — results may not be from real SGX hardware" >&2
+    POST_RUN_FAIL=1
+fi
+
+echo ""
+echo "--- T8: Real TEE hardware (teeTransform inside enclave) ---"
+if bash "$TESTS_DIR/test_tee_hardware.sh"; then
+    echo "✔ T8 passed"
+else
+    echo "✘ T8 FAILED — teeTransform did not run in real SGX enclave" >&2
+    POST_RUN_FAIL=1
+fi
+
+echo ""
+if [ "$POST_RUN_FAIL" -eq 0 ]; then
+    echo "=========================================="
+    echo "    Benchmark complete. All checks passed."
+    echo "=========================================="
+else
+    echo "=========================================="
+    echo "    Benchmark complete. CHECK(S) FAILED."
+    echo "    Results must not be used for submission."
+    echo "=========================================="
+    exit 1
+fi
