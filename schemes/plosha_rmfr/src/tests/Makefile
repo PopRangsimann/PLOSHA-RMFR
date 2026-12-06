@@ -53,6 +53,10 @@ run: all
 check-gramine:
 	bash test_gramine_manifest.sh
 
+# T8: run to prove teeTransform executes inside a real SGX enclave
+check-tee:
+	bash test_tee_hardware.sh
+
 # T1+T6: run AFTER benchmark completes to verify SGX provenance
 check-sgx:
 	bash test_sgx_provenance.sh
