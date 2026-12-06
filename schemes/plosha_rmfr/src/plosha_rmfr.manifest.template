@@ -10,6 +10,7 @@ sys.enable_sigterm_injection = true
 
 sgx.enclave_size = "2G"
 sgx.max_threads = 16
+sgx.remote_attestation = "none"
 sgx.cpu_features.avx = "unspecified"
 sgx.cpu_features.avx2 = "unspecified"
 sgx.cpu_features.rdrand = "unspecified"
