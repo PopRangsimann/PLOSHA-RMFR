@@ -19,3 +19,8 @@ schemes/*/src/exp9_sim
 src/crypto/tests/test_ecdsa
 src/crypto/tests/verify_paillier_ssl
 logs/
+
+# compiled test binaries
+schemes/plosha_rmfr/src/tests/test_*
+!schemes/plosha_rmfr/src/tests/test_*.cpp
+!schemes/plosha_rmfr/src/tests/test_*.sh
