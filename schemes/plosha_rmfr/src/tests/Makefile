@@ -49,6 +49,10 @@ run: all
 	    exit 1; \
 	fi
 
+# T7: run BEFORE benchmark to verify manifest, devices, signing
+check-gramine:
+	bash test_gramine_manifest.sh
+
 # T1+T6: run AFTER benchmark completes to verify SGX provenance
 check-sgx:
 	bash test_sgx_provenance.sh
