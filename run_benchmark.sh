@@ -57,10 +57,12 @@ gramine-sgx plosha_rmfr --experiment all --skip-native-exp8 --epochs 30 \
 
 echo "✔ SGX run complete."
 
-# Verify the run actually executed inside an enclave
-METADATA=$(find "$SGX_OUTPUT" -name "run_metadata.txt" | head -1)
-if [ -z "$METADATA" ]; then
-  echo "ERROR: No run_metadata.txt found — SGX run may have failed." >&2
+# Verify the SGX run executed inside an enclave.
+# exp1 is skipped by --skip-native-exp8 so its metadata stays native;
+# use exp3_failure_rate which is always written by the SGX run.
+METADATA="$SGX_OUTPUT/exp3_failure_rate/run_metadata.txt"
+if [ ! -f "$METADATA" ]; then
+  echo "ERROR: $METADATA not found — SGX run may have failed." >&2
   exit 1
 fi
 MODE=$(grep "^execution_mode:" "$METADATA" | cut -d' ' -f2)
