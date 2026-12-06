@@ -1,7 +1,7 @@
 CXX = g++
 # Embed the commit that produced the binary, for run_metadata.txt provenance.
 # "-dirty" marks uncommitted changes; "unknown" means built outside git.
-GIT_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(shell git diff --quiet 2>/dev/null || echo -dirty)
+GIT_COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(shell git diff --quiet -- . ../../../src/crypto 2>/dev/null || echo -dirty)
 CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -pthread -DGIT_COMMIT='"$(GIT_COMMIT)"'
 LIBS = -lssl -lcrypto -lpthread
 
