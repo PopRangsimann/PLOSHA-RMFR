@@ -1,6 +1,7 @@
 #include "metrics.hpp"
 #include <numeric>
 #include <cmath>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <cstdlib>
@@ -15,10 +16,8 @@ namespace {
 // Same directory-creation idiom the existing writers use (POSIX mkdir -p).
 void ensureParentDir(const std::string& filepath) {
     auto slash = filepath.rfind('/');
-    if (slash != std::string::npos) {
-        std::string cmd = "mkdir -p " + filepath.substr(0, slash);
-        (void)system(cmd.c_str());
-    }
+    if (slash != std::string::npos)
+        std::filesystem::create_directories(filepath.substr(0, slash));
 }
 } // namespace
 
@@ -218,15 +217,7 @@ void MetricsCollector::writeResultsFile(const std::string& filepath,
 
 void MetricsCollector::writeAblationResultsFile(const std::string& filepath,
                                                  const std::vector<AblationRow>& rows) {
-    // Ensure directory exists
-    auto slash = filepath.rfind('/');
-    if (slash != std::string::npos) {
-        std::string dir = filepath.substr(0, slash);
-        // Create directory (POSIX)
-        std::string cmd = "mkdir -p " + dir;
-        (void)system(cmd.c_str());
-    }
-
+    ensureParentDir(filepath);
     std::ofstream file(filepath);
     if (!file.is_open()) {
         std::cerr << "[Metrics] ERROR: Cannot open " << filepath << "\n";
@@ -263,13 +254,7 @@ void MetricsCollector::writeAblationResultsFile(const std::string& filepath,
 void MetricsCollector::writeSchedulingResultsFile(const std::string& filepath,
                                                    const std::string& variable_name,
                                                    const std::vector<SweepPointResult>& results) {
-    auto slash = filepath.rfind('/');
-    if (slash != std::string::npos) {
-        std::string dir = filepath.substr(0, slash);
-        std::string cmd = "mkdir -p " + dir;
-        (void)system(cmd.c_str());
-    }
-
+    ensureParentDir(filepath);
     std::ofstream file(filepath);
     if (!file.is_open()) {
         std::cerr << "[Metrics] ERROR: Cannot open " << filepath << "\n";

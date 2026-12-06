@@ -1,6 +1,7 @@
 #include "des_engine.hpp"
 #include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <cmath>
 #include <cstring>
 #include <ctime>
@@ -378,7 +379,6 @@ EpochMetrics DESEngine::runEpoch(
       RecoveryResult rec_result = rmfr_engine_.executeRecovery(
           crypto_, fog_nodes, predictions, f, fog_aes_key,
           feedback_states[f].thresholds.tau_1,
-          feedback_states[f].thresholds.tau_2,
           feedback_states[f].thresholds.tau_3,
           feedback_states[f].thresholds.tau_f, completeness_V,
           false, // completeness_flag = false (node failed)
@@ -473,7 +473,6 @@ EpochMetrics DESEngine::runEpoch(
     RecoveryResult rec_result = rmfr_engine_.executeRecovery(
         crypto_, fog_nodes, predictions, f, fog_aes_key,
         feedback_states[f].thresholds.tau_1,
-        feedback_states[f].thresholds.tau_2,
         feedback_states[f].thresholds.tau_3,
         feedback_states[f].thresholds.tau_f, agg_result.completeness_V,
         agg_result.completeness_flag, predictions[f].risk,
@@ -944,12 +943,6 @@ void DESEngine::runAll(const ExperimentConfig &base_config) {
     auto exp_start = std::chrono::high_resolution_clock::now();
 
     switch (exp) {
-    case 1:
-      runExp1_SensorScalability(config);
-      break;
-    case 2:
-      runExp2_FogScalability(config);
-      break;
     case 3:
       runExp3_WorkloadIntensity(config);
       break;
@@ -1098,12 +1091,10 @@ void DESEngine::runExp8_AblationAggregation(const ExperimentConfig &config) {
         std::mt19937 rng(42 + iter); // Different seed per iter
 
         for (int e = 0; e < exp_config.num_epochs; ++e) {
-          auto epoch_start = std::chrono::high_resolution_clock::now();
           auto epoch_metrics =
               runEpoch(exp_config, sensors, fog_nodes, fog_aes_key, epoch_data,
                        e, ewma_states, feedback_states, rng);
           metrics_.recordEpoch(epoch_metrics);
-          auto epoch_end = std::chrono::high_resolution_clock::now();
         }
       }
       auto sweep_end = std::chrono::high_resolution_clock::now();
@@ -1341,8 +1332,7 @@ void DESEngine::runExp10_Heterogeneity(const ExperimentConfig &config) {
     MetricsCollector::writeRunMetadata(output_dir, kv);
   }
 
-  std::string cmd = "mkdir -p " + output_dir;
-  (void)system(cmd.c_str());
+  std::filesystem::create_directories(output_dir);
   std::ofstream out(output_dir + "/results.csv");
   if (!out.is_open()) {
     std::cerr << "[Exp10] ERROR: cannot open " << output_dir << "/results.csv\n";

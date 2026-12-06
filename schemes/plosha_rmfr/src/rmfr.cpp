@@ -21,26 +21,13 @@ double RMFREngine::computeRecoveryUrgency(double risk, double completeness_V,
 RecoveryMode RMFREngine::determineRecoveryMode(bool completeness_flag,
                                                double recovery_urgency,
                                                double reliability, double tau_1,
-                                               double tau_2, double tau_3,
-                                               double tau_f) {
-  // Failover: highest precedence safety check (paper Eq. 28 case 4)
-  // RU >= τ₃ or Rel <= τ_f triggers immediate failover
-  if (recovery_urgency >= tau_3 || reliability <= tau_f) {
+                                               double tau_3, double tau_f) {
+  if (recovery_urgency >= tau_3 || reliability <= tau_f)
     return RecoveryMode::Failover;
-  }
 
-  // Complete aggregation branch (Φ_i(t) = 0, completeness_flag = true)
-  if (completeness_flag) {
-    if (recovery_urgency < tau_1) {
-      return RecoveryMode::Normal;
-    }
-    // τ₁ ≤ RU < τ₃: Delegation (covers paper's τ₁..τ₂ range
-    // and the gap τ₂..τ₃ not explicitly defined in Eq. 28)
-    return RecoveryMode::Delegation;
-  }
+  if (completeness_flag)
+    return recovery_urgency < tau_1 ? RecoveryMode::Normal : RecoveryMode::Delegation;
 
-  // Incomplete aggregation branch (Φ_i(t) = 1, completeness_flag = false)
-  // RU < τ₃: MicroRecovery (paper Eq. 28 case 3)
   return RecoveryMode::MicroRecovery;
 }
 
@@ -74,7 +61,7 @@ int RMFREngine::selectRecoveryCandidate(
 RecoveryResult RMFREngine::executeRecovery(
     CryptoWrapper &crypto, std::vector<FogNode> &fog_nodes,
     const std::vector<PredictionVector> &predictions, int failed_fog_id,
-    const std::vector<uint8_t> &aes_key, double tau_1, double tau_2,
+    const std::vector<uint8_t> &aes_key, double tau_1,
     double tau_3, double tau_f, double completeness_V, bool completeness_flag,
     double risk, double reliability,
     const std::vector<int> &incomplete_slot_indices,
@@ -84,7 +71,7 @@ RecoveryResult RMFREngine::executeRecovery(
 
   double RU = computeRecoveryUrgency(risk, completeness_V, reliability);
   result.mode = determineRecoveryMode(completeness_flag, RU, reliability, tau_1,
-                                      tau_2, tau_3, tau_f);
+                                      tau_3, tau_f);
 
   if (result.mode == RecoveryMode::Normal) {
     auto end = std::chrono::high_resolution_clock::now();

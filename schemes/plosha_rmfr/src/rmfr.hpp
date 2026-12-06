@@ -51,8 +51,7 @@ public:
     // Phase IV Step 2: Determine recovery mode (paper Eq. 28)
     RecoveryMode determineRecoveryMode(bool completeness_flag, double recovery_urgency,
                                         double reliability,
-                                        double tau_1, double tau_2, double tau_3,
-                                        double tau_f);
+                                        double tau_1, double tau_3, double tau_f);
 
     // Phase IV Step 3: Select best recovery candidate (paper Eq. 30)
     int selectRecoveryCandidate(const std::vector<FogNode>& fog_nodes,
@@ -66,7 +65,7 @@ public:
                                    const std::vector<PredictionVector>& predictions,
                                    int failed_fog_id,
                                    const std::vector<uint8_t>& aes_key,
-                                   double tau_1, double tau_2, double tau_3,
+                                   double tau_1, double tau_3,
                                    double tau_f,
                                    double completeness_V, bool completeness_flag,
                                    double risk, double reliability,

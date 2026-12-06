@@ -65,7 +65,7 @@ void ModifiedECDSA::Sign(Signature *sig, const std::string &msg,
   EC_POINT_mul(group, sig->R, k, NULL, NULL, ctx);
 
   // 3. r = x-coordinate of R
-  EC_POINT_get_affine_coordinates_GFp(group, sig->R, sig->r, NULL, ctx);
+  EC_POINT_get_affine_coordinates(group, sig->R, sig->r, NULL, ctx);
   BN_nnmod(sig->r, sig->r, order, ctx); // r = x mod q
 
   // 4. e = Hash(m)
@@ -153,7 +153,13 @@ bool ModifiedECDSA::BatchVerify(const std::vector<std::string> &msgs,
   // OpenSSL's EC_POINTs_mul handles the multiple scalar multiplication
   // efficiently LHS = sum_s * G + scalars[0]*points[0] + ... +
   // scalars[n-1]*points[n-1]
-  EC_POINTs_mul(group, LHS, sum_s, n, points.data(), scalars.data(), ctx);
+  EC_POINT_mul(group, LHS, sum_s, NULL, NULL, ctx);
+  for (size_t i = 0; i < n; ++i) {
+    EC_POINT *tmp = EC_POINT_new(group);
+    EC_POINT_mul(group, tmp, NULL, points[i], scalars[i], ctx);
+    EC_POINT_add(group, LHS, LHS, tmp, ctx);
+    EC_POINT_free(tmp);
+  }
 
   // Compare LHS with sum_R
   int cmp = EC_POINT_cmp(group, LHS, sum_R, ctx);
