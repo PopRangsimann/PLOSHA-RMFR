@@ -44,29 +44,37 @@ void AFLTOEngine::updateHistoryAndError(FeedbackState& fb, double score,
              + KAPPA_3 * (1.0 - reliability);
 }
 
-// Phase V Step 4: Update thresholds (paper Eq. 48-50)
-// τ_x(t+1) = Π_{[0,1]}(τ_x(t) − μ_x · e_i(t))
-// Enforce ordering: τ₁ < τ₂ < τ₃
+// Phase V Step 4: Direction-aware threshold update (paper Eq. aflto-update)
+// τ(t+1) = Π_T(τ(t) + D·μ·ẽ(t))
+// D = diag(+1, -1, -1, -1, -1, +1) for [τ_v, τ_r, τ_1, τ_2, τ_3, τ_f]
+//   τ_v, τ_f (lower-activation): D=+1 → increase under positive error (more sensitive)
+//   τ_r, τ_1, τ_2, τ_3 (upper-activation): D=-1 → decrease under positive error
+// Deadband: suppress updates when |e| ≤ DEADBAND_EPSILON
+// Projection Π_T enforces [0,1] bounds and τ_1+δ ≤ τ_2, τ_2+δ ≤ τ_3
 void AFLTOEngine::updateThresholds(FeedbackState& fb) {
     auto& t = fb.thresholds;
-    double delta = MU_LEARNING * fb.error;
 
-    // Apply gradient update with projection to [0, 1]
+    // Deadband: suppress minor fluctuations (paper Eq. deadband)
+    double e = (std::abs(fb.error) <= DEADBAND_EPSILON) ? 0.0 : fb.error;
+    if (e == 0.0) return;
+
+    double delta = MU_LEARNING * e;
+
     auto project = [](double val) { return std::max(0.0, std::min(1.0, val)); };
 
+    // D=-1 (upper-activation: decrease with positive error)
     t.tau_1 = project(t.tau_1 - delta);
     t.tau_2 = project(t.tau_2 - delta);
     t.tau_3 = project(t.tau_3 - delta);
-    t.tau_v = project(t.tau_v - delta * 0.5);  // Slower adaptation for completeness
-    t.tau_r = project(t.tau_r - delta * 0.5);  // Slower adaptation for risk
-    t.tau_f = project(t.tau_f - delta * 0.5);  // Slower adaptation for reliability floor
+    t.tau_r = project(t.tau_r - delta * 0.5);
 
-    // Enforce ordering: τ₁ < τ₂ < τ₃ with minimum gap of 0.05
-    constexpr double MIN_GAP = 0.05;
-    if (t.tau_2 <= t.tau_1 + MIN_GAP) t.tau_2 = t.tau_1 + MIN_GAP;
-    if (t.tau_3 <= t.tau_2 + MIN_GAP) t.tau_3 = t.tau_2 + MIN_GAP;
-    // Re-project after ordering enforcement
-    t.tau_1 = project(t.tau_1);
+    // D=+1 (lower-activation: increase with positive error)
+    t.tau_v = project(t.tau_v + delta * 0.5);
+    t.tau_f = project(t.tau_f + delta * 0.5);
+
+    // Projection Π_T: enforce τ_1 + δ_τ ≤ τ_2 ≤ τ_3 - δ_τ (paper feasible set T)
+    if (t.tau_2 < t.tau_1 + DELTA_TAU) t.tau_2 = t.tau_1 + DELTA_TAU;
+    if (t.tau_3 < t.tau_2 + DELTA_TAU) t.tau_3 = t.tau_2 + DELTA_TAU;
     t.tau_2 = project(t.tau_2);
     t.tau_3 = project(t.tau_3);
 }

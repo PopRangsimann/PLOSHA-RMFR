@@ -86,6 +86,8 @@ constexpr double MU_LEARNING       = 0.05; // Learning rate μ_x
 constexpr double SCORE_TARGET      = 0.95; // Target score S̄
 constexpr double OMEGA_SCORE_1     = 0.5;  // Completeness score weight ω₁
 constexpr double OMEGA_SCORE_2     = 0.5;  // Reliability score weight ω₂
+constexpr double DEADBAND_EPSILON  = 0.0;  // Deadband ε (paper Eq. deadband); 0 = disabled
+constexpr double DELTA_TAU         = 0.05; // Min ordering gap δ_τ: τ₁+δ≤τ₂, τ₂+δ≤τ₃
 
 // ---------------------------------------------------------------------------
 // Simulation Defaults
