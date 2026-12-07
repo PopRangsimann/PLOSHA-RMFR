@@ -55,8 +55,6 @@ private:
                           std::mt19937& rng);
 
     // Experiment runners
-    void runExp1_SensorScalability(const ExperimentConfig& config);
-    void runExp2_FogScalability(const ExperimentConfig& config);
     void runExp3_WorkloadIntensity(const ExperimentConfig& config);
     void runExp4_FailureRate(const ExperimentConfig& config);
     void runExp5_LossExposure(const ExperimentConfig& config);

@@ -689,36 +689,6 @@ std::vector<SweepPointResult> DESEngine::runSweep(const SweepConfig &sweep,
 // ---------------------------------------------------------------------------
 // Experiment Runners
 // ---------------------------------------------------------------------------
-void DESEngine::runExp1_SensorScalability(const ExperimentConfig &config) {
-  std::cout << "\n=== Experiment 1: Sensor Scalability ===\n";
-  SweepConfig sweep;
-  sweep.variable_name = "num_sensors";
-  sweep.sweep_values = {500,  1000, 1500, 2000, 2500,
-                        3000, 3500, 4000, 4500, 5000};
-  sweep.output_dir = config.output_dir + "/exp1_sensor_scalability";
-
-  ExperimentConfig exp_config = config;
-  exp_config.num_fog_nodes = 10;
-  exp_config.failure_rate = 0.0;
-  auto results = runSweep(sweep, exp_config);
-  MetricsCollector::writeResultsFile(sweep.output_dir + "/results.csv",
-                                     sweep.variable_name, results);
-}
-
-void DESEngine::runExp2_FogScalability(const ExperimentConfig &config) {
-  std::cout << "\n=== Experiment 2: Fog Node Scalability ===\n";
-  SweepConfig sweep;
-  sweep.variable_name = "num_fog_nodes";
-  sweep.sweep_values = {5, 10, 15, 20, 25, 30, 35, 40, 45, 50};
-  sweep.output_dir = config.output_dir + "/exp2_fog_scalability";
-
-  ExperimentConfig exp_config = config;
-  exp_config.num_sensors = 2000;
-  exp_config.failure_rate = 0.0;
-  auto results = runSweep(sweep, exp_config);
-  MetricsCollector::writeResultsFile(sweep.output_dir + "/results.csv",
-                                     sweep.variable_name, results);
-}
 
 void DESEngine::runExp3_WorkloadIntensity(const ExperimentConfig &config) {
   std::cout << "\n=== Experiment 3: Workload Intensity ===\n";
@@ -890,12 +860,6 @@ void DESEngine::runExperiment(const ExperimentConfig &config) {
   beta_t_calibrated_ = crypto_.calibrateBetaT(100);
 
   switch (config.experiment_id) {
-  case 1:
-    runExp1_SensorScalability(config);
-    break;
-  case 2:
-    runExp2_FogScalability(config);
-    break;
   case 3:
     runExp3_WorkloadIntensity(config);
     break;
