@@ -16,9 +16,18 @@ echo "  T1+T6: SGX Provenance Check"
 echo "  output_dir: $OUTPUT_DIR"
 echo "========================================"
 
-# Find at least one run_metadata.txt written by the SGX run
-METADATA_FILES=$(find "$OUTPUT_DIR" -maxdepth 2 -name "run_metadata.txt" \
-                 ! -path "*_native*" | sort)
+# Directories written by the SGX run (--experiment all --skip-native-exp8).
+# exp1_ablation_aggregation excluded: --skip-native-exp8 intentionally skips it
+#   in the SGX run, so it retains native metadata by design.
+# exp7_heterogeneity excluded: legacy experiment not in the current benchmark.
+SGX_DIRS="exp2_scheduling_efficiency exp3_failure_rate exp3_workload_intensity \
+          exp4_loss_exposure exp5_recovery_comm exp6_aflto_ablation"
+
+METADATA_FILES=""
+for d in $SGX_DIRS; do
+    f="$OUTPUT_DIR/$d/run_metadata.txt"
+    [ -f "$f" ] && METADATA_FILES="$METADATA_FILES $f"
+done
 
 if [ -z "$METADATA_FILES" ]; then
     FAIL "No run_metadata.txt found under $OUTPUT_DIR"
