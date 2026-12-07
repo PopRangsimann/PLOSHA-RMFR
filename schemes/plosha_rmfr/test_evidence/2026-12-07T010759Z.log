@@ -1,0 +1,392 @@
+================================================================
+  PLOSHA-RMFR Claim Verification — Evidence Log
+================================================================
+timestamp : 2026-12-07T010759Z
+git_commit: 16f39253a87521ec7014cc4d5b66c02e29d004cf
+dirty     : no
+hostname  : Peppo-linux
+kernel    : 7.0.0-27-generic
+gramine   : Gramine 1.9 (0d1a4b7607592dab4c8a720c962acee3de6b4ca8)
+log_file  : /run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/test_evidence/2026-12-07T010759Z.log
+================================================================
+
+================================================================
+  T2: AFLTO threshold direction
+================================================================
+
+[Degraded system: D-matrix directions correct]
+  pass: error is positive for degraded system
+  pass: tau_1 decreased under degraded conditions (D=-1) (0.2546 < 0.3)
+  pass: tau_2 decreased under degraded conditions (D=-1) (0.4546 < 0.5)
+  pass: tau_3 decreased under degraded conditions (D=-1) (0.6546 < 0.7)
+  pass: tau_v increased under degraded conditions (D=+1, lower-activation) (0.8227 > 0.8)
+  pass: tau_f increased under degraded conditions (D=+1, lower-activation) (0.2227 > 0.2)
+  pass: tau_1 < tau_2 preserved (0.2546 < 0.4546)
+  pass: tau_2 < tau_3 preserved (0.4546 < 0.6546)
+
+[Healthy system: D-matrix directions correct (relax)]
+  pass: error is negative for healthy system
+  pass: tau_1 relaxed (increased) under healthy conditions (0.300833 > 0.3)
+  pass: tau_2 relaxed under healthy conditions (0.500833 > 0.5)
+  pass: tau_3 relaxed under healthy conditions (0.700833 > 0.7)
+  pass: tau_v relaxed (decreased) under healthy conditions (D=+1) (0.799583 < 0.8)
+  pass: tau_f relaxed (decreased) under healthy conditions (D=+1) (0.199583 < 0.2)
+  pass: tau_1 < tau_2 preserved after relax (0.300833 < 0.500833)
+  pass: tau_2 < tau_3 preserved after relax (0.500833 < 0.700833)
+
+[AFLTO disabled: thresholds frozen]
+  pass: tau_1 unchanged when AFLTO disabled (|0.3 - 0.3| < 1e-09)
+  pass: tau_2 unchanged when AFLTO disabled (|0.5 - 0.5| < 1e-09)
+  pass: tau_3 unchanged when AFLTO disabled (|0.7 - 0.7| < 1e-09)
+  pass: tau_v unchanged when AFLTO disabled (|0.8 - 0.8| < 1e-09)
+  pass: tau_f unchanged when AFLTO disabled (|0.2 - 0.2| < 1e-09)
+
+[Deadband: |e| <= DEADBAND_EPSILON suppresses update]
+  pass: near-zero error causes negligible threshold movement
+
+[Projection Π_T: minimum gap DELTA_TAU enforced after update]
+  pass: tau_2 >= tau_1 + DELTA_TAU (projection enforced)
+  pass: tau_3 >= tau_2 + DELTA_TAU (projection enforced)
+
+[Thresholds bounded in [0,1] after 100 degraded epochs]
+  pass: tau_1 >= 0 after extreme degradation
+  pass: tau_1 <= 1 after extreme degradation
+  pass: tau_2 >= 0
+  pass: tau_2 <= 1
+  pass: tau_3 >= 0
+  pass: tau_3 <= 1
+  pass: tau_v >= 0 after extreme degradation
+  pass: tau_v <= 1
+  pass: tau_f >= 0
+  pass: tau_f <= 1
+  pass: tau_1 < tau_2 after 100 degraded epochs (0 < 0.05)
+  pass: tau_2 < tau_3 after 100 degraded epochs (0.05 < 0.1)
+
+PASS
+>> RESULT: PASS
+
+================================================================
+  T3: RMFR mode completeness (gap fix)
+================================================================
+
+[Complete aggregation branch (Phi=0, completeness_flag=true)]
+  pass: complete, RU < tau_1, rel > tau_f → Normal
+  pass: complete, tau_1 <= RU < tau_2, rel > tau_f → Delegation
+  pass: complete, tau_2 <= RU < tau_3 (the gap), rel > tau_f → Delegation (not Normal)
+  pass: complete, RU == tau_2 (boundary), rel > tau_f → Delegation
+  pass: complete, RU >= tau_3, rel > tau_f → Failover
+  pass: complete, RU == tau_3 (boundary) → Failover
+  pass: complete, low RU, rel <= tau_f → Failover
+  pass: complete, mid RU, rel <= tau_f → Failover (reliability overrides)
+
+[Incomplete aggregation branch (Phi=1, completeness_flag=false)]
+  pass: incomplete, RU < tau_1, rel > tau_f → MicroRecovery
+  pass: incomplete, tau_2 <= RU < tau_3, rel > tau_f → MicroRecovery
+  pass: incomplete, RU >= tau_3, rel > tau_f → Failover
+  pass: incomplete, low RU, rel <= tau_f → Failover
+  pass: incomplete, RU == tau_3 (boundary) → Failover
+
+[Extreme inputs: RU=0.0 and RU=1.0]
+  pass: complete, RU=0.0 → Normal
+  pass: complete, RU=1.0 → Failover
+  pass: incomplete, RU=0.0 → MicroRecovery
+  pass: incomplete, RU=1.0 → Failover
+
+PASS
+>> RESULT: PASS
+
+================================================================
+  T4: State migration across failure
+================================================================
+
+[FogState is preserved after setFailed]
+  pass: latency normalized correctly before failure (|0.5 - 0.5| < 0.01)
+  pass: reliability set correctly before failure (|0.75 - 0.75| < 1e-09)
+  pass: node correctly marked as failed
+  pass: latency preserved after failure (|0.5 - 0.5| < 1e-09)
+  pass: reliability preserved after failure (|0.75 - 0.75| < 1e-09)
+
+[Assigned sensors preserved after failure]
+  pass: all 3 sensors still listed after failure (3 == 3)
+  pass: sensor 10 preserved (10 == 10)
+  pass: sensor 20 preserved (20 == 20)
+  pass: sensor 30 preserved (30 == 30)
+
+[Micro-slot aggregates preserved after failure]
+  pass: 3 micro-slot aggregates preserved after failure (3 == 3)
+  pass: aggregate[0] value preserved (111 == 111)
+  pass: aggregate[1] value preserved (222 == 222)
+  pass: aggregate[2] value preserved (333 == 333)
+
+[byteSize() accounts for all ciphertext bytes]
+  pass: PaillierCiphertext byteSize() > 0
+
+[removeSensor correctly shrinks sensor list]
+  pass: sensor list shrunk after remove (2 == 2)
+  pass: removed sensor 2 is gone
+  pass: removed sensor 2 is gone
+
+PASS
+>> RESULT: PASS
+
+================================================================
+  T5: Paillier recovery plaintext equality
+================================================================
+Generating 2048-bit Paillier keys (this takes a few seconds)...
+[CryptoWrapper] Generating Paillier keypair (2048-bit)... this may take a while
+[CryptoWrapper] Paillier keypair generated (2048-bit)
+[CryptoWrapper] Pre-computing 10000 Paillier blinding factors...
+[CryptoWrapper] Blinding factors ready
+
+[Full aggregation: sum of all 3 values decrypts correctly]
+  pass: full aggregation decrypts to 600 (600 == 600)
+
+[Recovery path: missing slot re-aggregated, plaintext sum preserved]
+  pass: recovered aggregate decrypts to 600 (plaintext equality) (600 == 600)
+
+[Paillier is randomized: same plaintext → different ciphertexts]
+  pass: two encryptions of 200 produce different ciphertexts (Paillier is randomized)
+  pass: first encryption decrypts to 200 (200 == 200)
+  pass: second encryption decrypts to 200 (200 == 200)
+
+[Single-sensor epoch: recovery of only slot gives correct sum]
+  pass: single-sensor slot decrypts correctly (42 == 42)
+
+PASS
+>> RESULT: PASS
+
+================================================================
+  T7: Gramine manifest and SGX readiness
+================================================================
+========================================
+  T7: Gramine Manifest & SGX Readiness
+  root: /run/media/peppo/DATA1/Papers_project/PLOSHA
+========================================
+
+[A] SGX kernel devices
+  pass: /dev/sgx_enclave exists and is a char device
+  pass: /dev/sgx_provision exists and is a char device
+  pass: /dev/sgx_enclave is readable+writable by current user
+
+[B] Gramine toolchain
+  pass: gramine-manifest found: /usr/bin/gramine-manifest
+  pass: gramine-sgx-sign found: /usr/bin/gramine-sgx-sign
+  pass: gramine-sgx found: /usr/bin/gramine-sgx
+  pass: gramine-sgx-gen-private-key found: /usr/bin/gramine-sgx-gen-private-key
+
+[C] Enclave signing key
+  pass: enclave key exists: /home/peppo/.config/gramine/enclave-key.pem
+RSA key ok
+  pass: enclave key passes openssl rsa -check
+
+[D] Manifest template fields
+  pass: manifest template exists
+  pass: template contains: libos.entrypoint
+  pass: template contains: sgx.enclave_size
+  pass: template contains: sgx.allowed_files
+  pass: template contains: dataset_dir
+  pass: template contains: output_dir
+  pass: template contains: path = "/dataset"
+  pass: template contains: path = "/output"
+  pass: template contains: uri = "file:{{ dataset_dir }}"
+  pass: template contains: uri = "file:{{ output_dir }}"
+  pass: template contains: loader.insecure__use_cmdline_argv
+
+[E] Trusted shared libraries
+  pass: /usr/lib/x86_64-linux-gnu/libcrypto.so.3
+  pass: /usr/lib/x86_64-linux-gnu/libssl.so.3
+  pass: /usr/lib/x86_64-linux-gnu/libstdc++.so.6
+  pass: /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+  pass: /usr/lib/x86_64-linux-gnu/libz.so.1
+
+[F] Dataset and output directories
+  pass: dataset_dir exists: /run/media/peppo/DATA1/Papers_project/PLOSHA/dataset
+  pass: dataset CSV exists: /run/media/peppo/DATA1/Papers_project/PLOSHA/dataset/plosha_dataset.csv
+  pass: dataset CSV has 10001 lines (non-empty)
+  pass: output_dir exists: /run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr
+  pass: output_dir is writable
+
+[G] gramine-manifest expansion
+  pass: gramine-manifest expanded without error
+  pass: expanded manifest contains: "/dataset"
+  pass: expanded manifest contains: "/output"
+  pass: expanded manifest contains: /run/media/peppo/DATA1/Papers_project/PLOSHA/dataset
+  pass: expanded manifest contains: /run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr
+
+[H] gramine-sgx-sign (test signing)
+  pass: binary exists: /run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/src/plosha_rmfr
+Attributes (required for enclave measurement):
+    size:        0x80000000
+    edmm:        False
+    max_threads: 16
+SGX remote attestation:
+    None
+Memory:
+    000000007fffd000-0000000080000000 [REG:R--] (manifest) measured
+    000000007ff7d000-000000007fffd000 [REG:RW-] (ssa) measured
+    000000007ff6d000-000000007ff7d000 [TCS:---] (tcs) measured
+    000000007ff5d000-000000007ff6d000 [REG:RW-] (tls) measured
+    000000007ff1d000-000000007ff5d000 [REG:RW-] (stack) measured
+    000000007fedd000-000000007ff1d000 [REG:RW-] (stack) measured
+    000000007fe9d000-000000007fedd000 [REG:RW-] (stack) measured
+    000000007fe5d000-000000007fe9d000 [REG:RW-] (stack) measured
+    000000007fe1d000-000000007fe5d000 [REG:RW-] (stack) measured
+    000000007fddd000-000000007fe1d000 [REG:RW-] (stack) measured
+    000000007fd9d000-000000007fddd000 [REG:RW-] (stack) measured
+    000000007fd5d000-000000007fd9d000 [REG:RW-] (stack) measured
+    000000007fd1d000-000000007fd5d000 [REG:RW-] (stack) measured
+    000000007fcdd000-000000007fd1d000 [REG:RW-] (stack) measured
+    000000007fc9d000-000000007fcdd000 [REG:RW-] (stack) measured
+    000000007fc5d000-000000007fc9d000 [REG:RW-] (stack) measured
+    000000007fc1d000-000000007fc5d000 [REG:RW-] (stack) measured
+    000000007fbdd000-000000007fc1d000 [REG:RW-] (stack) measured
+    000000007fb9d000-000000007fbdd000 [REG:RW-] (stack) measured
+    000000007fb5d000-000000007fb9d000 [REG:RW-] (stack) measured
+    000000007fb4d000-000000007fb5d000 [REG:RW-] (sig_stack) measured
+    000000007fb3d000-000000007fb4d000 [REG:RW-] (sig_stack) measured
+    000000007fb2d000-000000007fb3d000 [REG:RW-] (sig_stack) measured
+    000000007fb1d000-000000007fb2d000 [REG:RW-] (sig_stack) measured
+    000000007fb0d000-000000007fb1d000 [REG:RW-] (sig_stack) measured
+    000000007fafd000-000000007fb0d000 [REG:RW-] (sig_stack) measured
+    000000007faed000-000000007fafd000 [REG:RW-] (sig_stack) measured
+    000000007fadd000-000000007faed000 [REG:RW-] (sig_stack) measured
+    000000007facd000-000000007fadd000 [REG:RW-] (sig_stack) measured
+    000000007fabd000-000000007facd000 [REG:RW-] (sig_stack) measured
+    000000007faad000-000000007fabd000 [REG:RW-] (sig_stack) measured
+    000000007fa9d000-000000007faad000 [REG:RW-] (sig_stack) measured
+    000000007fa8d000-000000007fa9d000 [REG:RW-] (sig_stack) measured
+    000000007fa7d000-000000007fa8d000 [REG:RW-] (sig_stack) measured
+    000000007fa6d000-000000007fa7d000 [REG:RW-] (sig_stack) measured
+    000000007fa5d000-000000007fa6d000 [REG:RW-] (sig_stack) measured
+    000000007fa05000-000000007fa54000 [REG:R-X] (code) measured
+    000000007fa54000-000000007fa5d000 [REG:RW-] (data) measured
+    0000000000010000-000000007fa05000 [REG:RWX] (free)
+Measurement:
+    612b9fb0bf03b824ad25dfb06e145d5a831f81a9b2b23018d11885f1766de5d2
+  pass: gramine-sgx-sign succeeded
+  pass: signed manifest created: /tmp/plosha_rmfr_test.manifest.sgx
+
+========================================
+  ALL PASSED — safe to run SGX benchmark
+>> RESULT: PASS
+
+================================================================
+  T8: Real TEE hardware (teeTransform inside enclave)
+================================================================
+========================================
+  T8: Real TEE Hardware Execution
+  tests_dir: /run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/src/tests
+========================================
+
+[A] Build test_tee_hardware
+  pass: test_tee_hardware compiled
+
+[B] Native run must fail (no /dev/attestation outside enclave)
+  pass: binary correctly fails outside enclave (exit code 1)
+
+[C] Gramine-SGX manifest and signing
+  pass: gramine-manifest expanded
+Attributes (required for enclave measurement):
+    size:        0x80000000
+    edmm:        False
+    max_threads: 4
+SGX remote attestation:
+    None
+Memory:
+    000000007fffd000-0000000080000000 [REG:R--] (manifest) measured
+    000000007ffdd000-000000007fffd000 [REG:RW-] (ssa) measured
+    000000007ffd9000-000000007ffdd000 [TCS:---] (tcs) measured
+    000000007ffd5000-000000007ffd9000 [REG:RW-] (tls) measured
+    000000007ff95000-000000007ffd5000 [REG:RW-] (stack) measured
+    000000007ff55000-000000007ff95000 [REG:RW-] (stack) measured
+    000000007ff15000-000000007ff55000 [REG:RW-] (stack) measured
+    000000007fed5000-000000007ff15000 [REG:RW-] (stack) measured
+    000000007fec5000-000000007fed5000 [REG:RW-] (sig_stack) measured
+    000000007feb5000-000000007fec5000 [REG:RW-] (sig_stack) measured
+    000000007fea5000-000000007feb5000 [REG:RW-] (sig_stack) measured
+    000000007fe95000-000000007fea5000 [REG:RW-] (sig_stack) measured
+    000000007fe3d000-000000007fe8c000 [REG:R-X] (code) measured
+    000000007fe8c000-000000007fe95000 [REG:RW-] (data) measured
+    0000000000010000-000000007fe3d000 [REG:RWX] (free)
+Measurement:
+    11606e64014841b311c2b0e7926b37a66394018fe2d7a3a6e6c7274cb6235751
+  pass: gramine-sgx-sign succeeded
+
+[D] Execute inside gramine-sgx enclave
+Gramine is starting. Parsing TOML manifest file, this may take some time...
+-----------------------------------------------------------------------------------------------------------------------
+Gramine detected the following insecure configurations:
+
+  - loader.insecure__use_cmdline_argv = true   (forwarding command-line args from untrusted host to the app)
+
+Gramine will continue application execution, but this configuration must not be used in production!
+-----------------------------------------------------------------------------------------------------------------------
+
+========================================
+  T8: Real TEE Hardware Verification
+========================================
+
+
+[/dev/attestation present (Gramine-SGX active)]
+  pass: /dev/attestation exists — Gramine-SGX is active
+  pass: /dev/attestation is a directory
+
+[my_target_info: 512 bytes of real SGX TARGETINFO]
+  pass: open /dev/attestation/my_target_info succeeded
+  pass: my_target_info returned exactly 512 bytes (512 == 512)
+  pass: TARGETINFO MRENCLAVE (bytes 0-31) is non-zero (real SGX hardware measurement)
+  info: MRENCLAVE (first 8 bytes): 11 60 6e 64 1 48 41 b3 
+
+[teeTransform() runs and produces correct ciphertext inside enclave]
+[CryptoWrapper] Generating Paillier keypair (2048-bit)... this may take a while
+[CryptoWrapper] Paillier keypair generated (2048-bit)
+[CryptoWrapper] Pre-computing 10000 Paillier blinding factors...
+[CryptoWrapper] Blinding factors ready
+  pass: teeTransform plaintext round-trips correctly inside enclave (3735928559 == 3735928559)
+  pass: two teeTransform ciphertexts differ (Paillier randomness live inside enclave)
+  info: teeTransform decrypts to 0xdeadbeef (== 0xdeadbeef)
+
+PASS
+  pass: gramine-sgx test_tee_hardware exited 0 (all assertions inside enclave passed)
+  pass: output contains: /dev/attestation present
+  pass: output contains: my_target_info: 512 bytes
+  pass: output contains: teeTransform() runs and produces correct ciphertext
+
+========================================
+  ALL PASSED — teeTransform runs in real SGX hardware
+>> RESULT: PASS
+
+================================================================
+  T1+T6: SGX provenance (execution_mode + clean commit)
+================================================================
+========================================
+  T1+T6: SGX Provenance Check
+  output_dir: /run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr
+========================================
+
+[T1] execution_mode must be gramine-sgx in every metadata file
+  pass: execution_mode=gramine-sgx  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp2_scheduling_efficiency/run_metadata.txt)
+  pass: execution_mode=gramine-sgx  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp3_failure_rate/run_metadata.txt)
+  pass: execution_mode=gramine-sgx  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp3_workload_intensity/run_metadata.txt)
+  pass: execution_mode=gramine-sgx  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp4_loss_exposure/run_metadata.txt)
+  pass: execution_mode=gramine-sgx  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp5_recovery_comm/run_metadata.txt)
+  pass: execution_mode=gramine-sgx  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp6_aflto_ablation/run_metadata.txt)
+
+[T6] git_commit must not contain '-dirty'
+  pass: git_commit=2cba1a7  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp2_scheduling_efficiency/run_metadata.txt)
+  pass: git_commit=2cba1a7  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp3_failure_rate/run_metadata.txt)
+  pass: git_commit=2cba1a7  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp3_workload_intensity/run_metadata.txt)
+  pass: git_commit=2cba1a7  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp4_loss_exposure/run_metadata.txt)
+  pass: git_commit=2cba1a7  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp5_recovery_comm/run_metadata.txt)
+  pass: git_commit=2cba1a7  (/run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/exp6_aflto_ablation/run_metadata.txt)
+
+ALL PASSED
+>> RESULT: PASS
+
+================================================================
+  SUMMARY
+  Passed : 7 / 7
+  Failed : 0 / 7
+  Log    : /run/media/peppo/DATA1/Papers_project/PLOSHA/schemes/plosha_rmfr/test_evidence/2026-12-07T010759Z.log
+================================================================
+  ALL TESTS PASSED
