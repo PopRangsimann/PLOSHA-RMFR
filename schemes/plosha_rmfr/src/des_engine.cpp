@@ -1011,10 +1011,11 @@ void DESEngine::runExp8_AblationAggregation(const ExperimentConfig &config) {
     bool hierarchical;
   };
   std::vector<AblationVariant> variants = {
-      {"flat_epoch", 1, false},
-      {"fixed_slot", FIXED_SLOT_M, false}, // True constant: M_MAX/2
-      {"adaptive_slot", 0, false},
-      {"full_plosha", 0, true},
+      {"flat_epoch",    1,            false},
+      {"fixed_slot",    FIXED_SLOT_M, false},
+      {"adaptive_slot", 0,            false},
+      {"fixed_dmc",     FIXED_SLOT_M, true},  // paper: fixed partitioning + DMC
+      {"full_plosha",   0,            true},
   };
 
   std::vector<double> sensor_values = {500,  1000, 1500, 2000, 2500,
@@ -1029,7 +1030,7 @@ void DESEngine::runExp8_AblationAggregation(const ExperimentConfig &config) {
     if (!config.failure_rate_set)
       eff.failure_rate = EXP1_ABLATION_FAILURE_RATE;
     auto kv = baseProvenance("aggregation ablation (paper Exp1)", eff);
-    kv.emplace_back("variants", "flat_epoch,fixed_slot,adaptive_slot,full_plosha");
+    kv.emplace_back("variants", "flat_epoch,fixed_slot,adaptive_slot,fixed_dmc,full_plosha");
     kv.emplace_back("sensor_sweep", "500-5000 step 500");
     kv.emplace_back("fog_nodes", "max(5, sensors/100)");
     MetricsCollector::writeRunMetadata(output_dir, kv);
