@@ -1019,7 +1019,9 @@ void DESEngine::runExp8_AblationAggregation(const ExperimentConfig &config) {
   };
 
   std::vector<double> sensor_values = {500,  1000, 1500, 2000, 2500,
-                                       3000, 3500, 4000, 4500, 5000};
+                                       3000, 3500, 4000, 4500, 5000,
+                                       5500, 6000, 6500, 7000, 7500,
+                                       8000, 8500, 9000, 9500, 10000};
   std::string output_dir = config.output_dir + "/exp1_ablation_aggregation";
   std::vector<MetricsCollector::AblationRow> all_rows;
 
@@ -1031,7 +1033,7 @@ void DESEngine::runExp8_AblationAggregation(const ExperimentConfig &config) {
       eff.failure_rate = EXP1_ABLATION_FAILURE_RATE;
     auto kv = baseProvenance("aggregation ablation (paper Exp1)", eff);
     kv.emplace_back("variants", "flat_epoch,fixed_slot,adaptive_slot,fixed_dmc,full_plosha");
-    kv.emplace_back("sensor_sweep", "500-5000 step 500");
+    kv.emplace_back("sensor_sweep", "500-10000 step 500");
     kv.emplace_back("fog_nodes", "max(5, sensors/100)");
     MetricsCollector::writeRunMetadata(output_dir, kv);
   }
@@ -1151,7 +1153,9 @@ void DESEngine::runExp8_AblationAggregation(const ExperimentConfig &config) {
 // ---------------------------------------------------------------------------
 void DESEngine::runExp9_SchedulingEfficiency(const ExperimentConfig &config) {
   std::cout << "\n=== Experiment 9: Scheduling Efficiency ===\n";
-  std::vector<double> fog_sweep = {5, 10, 15, 20, 25, 30, 35, 40, 45, 50};
+  std::vector<double> fog_sweep = {5,  10, 15, 20, 25, 30,  35,  40,
+                                   45, 50, 55, 60, 65, 70,  75,  80,
+                                   85, 90, 95, 100};
   std::string output_dir = config.output_dir + "/exp2_scheduling_efficiency";
 
   std::vector<SweepPointResult> results;
@@ -1169,7 +1173,7 @@ void DESEngine::runExp9_SchedulingEfficiency(const ExperimentConfig &config) {
     eff.heterogeneity_ratio = 5.0;
     eff.apply_scheduling_decision = true;
     auto kv = baseProvenance("scheduling efficiency (paper Exp2)", eff);
-    kv.emplace_back("fog_sweep", "5-50 step 5");
+    kv.emplace_back("fog_sweep", "5-100 step 5");
     kv.emplace_back("sensors", "fog_nodes * 100");
     kv.emplace_back("iterations_per_point", "30");
     kv.emplace_back("schedule", "workload burst x1.5 from epoch 12; 20% node degradation from epoch 21");

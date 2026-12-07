@@ -156,7 +156,7 @@ done
 
 echo "num_fog_nodes,scheduling_latency_ms,workload_imbalance" \
   > ../exp2_scheduling_efficiency/results.csv
-for v in 5 10 15 20 25 30 35 40 45 50; do
+for v in 5 10 15 20 25 30 35 40 45 50 55 60 65 70 75 80 85 90 95 100; do
   line=$(./ft_serverless_sim --experiment 9 --variable "$v" \
            --cloudlets "$v" --sensors 12600 --seed "$BASE_SEED" \
            --dataset "$DATASET_PATH")
