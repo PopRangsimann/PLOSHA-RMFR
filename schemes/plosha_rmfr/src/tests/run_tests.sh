@@ -83,6 +83,12 @@ if [ "$MODE" != "--sgx-only" ]; then
     # ---------------------------------------------------------
     run_test "T8: Real TEE hardware (teeTransform inside enclave)" \
         "bash test_tee_hardware.sh"
+
+    # ---------------------------------------------------------
+    # T9: Experiment configuration matches paper specification
+    # ---------------------------------------------------------
+    run_test "T9: Experiment configuration (variants, scale, seeds)" \
+        "bash test_experiment_config.sh"
 fi
 
 # ---------------------------------------------------------
