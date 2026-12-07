@@ -110,7 +110,7 @@ echo "[6/6] FT-Serverless Edge (Ref[38])..."
 cd "$ROOT_DIR/schemes/ft_serverless_edge/src"
 make clean && make
 
-NUM_SEEDS=10
+NUM_SEEDS=30
 BASE_SEED=12345
 
 run_avg() {
