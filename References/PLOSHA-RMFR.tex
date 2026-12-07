@@ -1,0 +1,4680 @@
+\documentclass[lettersize,journal]{IEEEtran}
+
+% ---- Unicode sanitization (IMPORTANT) ----
+\DeclareUnicodeCharacter{202A}{}
+\DeclareUnicodeCharacter{202C}{}
+\DeclareUnicodeCharacter{200E}{}
+\DeclareUnicodeCharacter{200F}{}
+
+% ---- Math & theorem support ----
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{amsthm}
+\usepackage{bm}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{definition}{Definition}
+\newtheorem{game}{Game}
+\usepackage{amssymb}
+
+% ---- Algorithms ----
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+% ---- Figures & tables ----
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{adjustbox}
+
+\usepackage{array}
+\usepackage{pifont}
+\newcommand{\cmark}{\ding{51}} % checkmark
+\newcommand{\xmark}{\ding{55}} % cross mark
+
+% ---- Text & formatting ----
+\usepackage{cite}
+\usepackage{textcomp}
+\usepackage{url}
+\usepackage{verbatim}
+\usepackage{stfloats}
+\usepackage{enumitem}
+\usepackage{setspace}
+\usepackage{bm}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{makecell}
+
+% ---- References ----
+\usepackage[capitalize]{cleveref}
+
+\hyphenation{op-tical net-works semi-conduc-tor IEEE-Xplore}
+
+% updated with editorial comments 8/9/2021
+
+\begin{document}
+
+\title{PLOSHA-RMFR: Predictive Load-Sharing Hierarchical Aggregation with Risk-Aware Multi-Layer Fault Recovery for Secure IIoT Edge–Fog Computing}
+
+\author{
+Somchart~Fugkeaw,
+Rangsimann~Sattayarom,
+Ratchanon~Wongwitutai,
+Tagrid~Chongkolrattanapond,
+and~Natthawat~Tungsriworakan%
+\thanks{Somchart Fugkeaw (somchart@siit.tu.ac.th), Rangsimann Sattayarom (6622771747@g.siit.tu.ac.th), Ratchanon Wongwitutai (6622780268@g.siit.tu.ac.th), Tagrid Chongkolrattanapond (guyhd9119@gmail.com), and Natthawat Tungsriworakan (6622772364@g.siit.tu.ac.th) are with the School of Information, Computer and Communication Technology, Sirindhorn International Institute of Technology (SIIT), Thammasat University, Pathum Thani 12121, Thailand}%
+\thanks{Corresponding author: Somchart Fugkeaw (somchart@siit.tu.ac.th).}%
+
+}%
+
+%}
+%
+%\thanks{
+%Corresponding author: 
+%Somchart Fugkeaw
+%(e-mail: [somchart@siit.tu.ac.th]
+
+% The paper headers
+\markboth{Journal of \LaTeX\ Class Files,~Vol.~14, No.~8, August~2021}%
+{Shell \MakeLowercase{\textit{et al.}}: A Sample Article Using IEEEtran.cls for IEEE Journals}
+
+%\IEEEpubid{0000--0000/00\$00.00~\copyright~2021 IEEE}
+% Remember, if you use this you must call \IEEEpubidadjcol in the second
+% column for its text to clear the IEEEpubid mark.
+
+\maketitle
+
+\begin{abstract}
+Fog-assisted Industrial Internet of Things (IIoT) environments continuously generate latency-sensitive sensor data that require secure, reliable, and scalable aggregation. Existing fog aggregation schemes commonly employ static aggregation windows, flat aggregation structures, and reactive fault recovery, resulting in excessive aggregation-loss exposure, inefficient recovery, and limited adaptability under dynamic workloads and failures. This paper proposes \emph{PLOSHA-RMFR}, a unified secure aggregation framework that integrates Predictive Load-Sharing Hierarchical Aggregation (PLOSHA), Risk-Aware Multi-Layer Fault Recovery (RMFR), and Adaptive Feedback Learning and Threshold Optimization (AFLTO). PLOSHA employs lightweight predictive estimation of processing capacity, failure exposure, and node reliability to adaptively partition aggregation epochs into micro-slots and perform hierarchical aggregation over TEE-assisted Paillier-encrypted data, thereby localizing aggregation loss and reducing recovery overhead. RMFR preserves aggregation continuity through progressive predictive load sharing, selective micro-slot recovery, and reliability-aware failover, while AFLTO continuously refines aggregation and recovery thresholds using operational feedback to achieve closed-loop self-optimization. Experimental results demonstrate that PLOSHA-RMFR significantly reduces aggregation-loss exposure and recovery latency while improving aggregation completeness, scalability, and system reliability across heterogeneous workload and fault scenarios. These results show that PLOSHA-RMFR provides an efficient, secure, and fault-resilient aggregation framework for next-generation IIoT edge--fog computing.
+\end{abstract}
+
+
+
+
+ \begin{IEEEkeywords}
+    Industrial Internet of Things, Edge--fog computing, Fault tolerance, Load balancing, Trusted execution environment, Paillier encryption, Key management
+    \end{IEEEkeywords}
+
+\section{Introduction}
+
+The Industrial Internet of Things (IIoT) has become a key enabler of Industry~4.0, supporting predictive maintenance, autonomous control, intelligent monitoring, and real-time analytics across modern industrial environments~\cite{ref1}. Large-scale IIoT deployments continuously generate massive volumes of latency-sensitive sensor data from heterogeneous devices, requiring low-latency processing, high availability, efficient resource utilization, and strong confidentiality guarantees for applications such as smart manufacturing, chemical plants, and power grids.
+
+Edge--fog computing addresses these requirements by moving computation closer to data sources, thereby reducing communication latency and cloud bandwidth consumption~\cite{ref3,ref31}. Fog nodes perform local preprocessing, aggregation, and analytics before forwarding summarized information to cloud services. However, achieving scalability, resilience, and privacy-preserving aggregation simultaneously remains a significant challenge.
+
+First, heterogeneous fog environments frequently experience resource imbalance because fog nodes differ in processing capacity, memory, and network bandwidth. Static sensor-to-fog assignments may overload constrained nodes while underutilizing more capable nodes~\cite{ref4,ref8}. Although optimization-based, learning-based, and decentralized scheduling methods have been proposed~\cite{ref12,ref15,ref22}, most rely on centralized coordination, offline training, or reactive workload redistribution, limiting adaptability under dynamic workloads.
+
+Second, existing fault-tolerance mechanisms primarily employ replication, checkpointing, or task resubmission~\cite{ref5,ref18,ref19,ref20}. While effective for maintaining service continuity, these approaches incur substantial storage, communication, and recovery overhead, and typically decouple workload adaptation from fault recovery despite their strong interdependence in practical IIoT deployments.
+
+Third, privacy-preserving aggregation in zero-trust fog environments remains challenging. Although Paillier-based homomorphic aggregation enables secure computation over encrypted data~\cite{ref7,ref24,ref34}, most existing schemes adopt fixed aggregation windows and flat aggregation structures, leading to excessive aggregation-loss exposure, inefficient recovery, and increasing communication and storage costs. Furthermore, workload migration is generally triggered only after congestion or failures occur, resulting in higher recovery latency and service disruption~\cite{ref33}.
+
+Overall, existing solutions treat resource management, fault recovery, and secure aggregation as separate problems. They lack adaptive aggregation granularity, localized recovery, dynamic recovery optimization, and secure workload delegation, limiting their ability to simultaneously minimize aggregation loss, recovery overhead, and processing delay in dynamic IIoT environments.
+
+To address these limitations, this paper proposes \textbf{PLOSHA-RMFR}, a secure and resilient aggregation framework for IIoT edge--fog environments. The framework integrates Predictive Load-Sharing Hierarchical Aggregation (PLOSHA), Risk-Aware Multi-Layer Fault Recovery (RMFR), and Adaptive Feedback Learning and Threshold Optimization (AFLTO) within a unified closed-loop architecture. PLOSHA adaptively partitions aggregation epochs into predictive micro-slots and performs hierarchical encrypted aggregation to localize aggregation loss. RMFR maintains aggregation continuity through predictive delegation, selective micro-slot recovery, and reliability-aware failover, while AFLTO continuously optimizes aggregation and recovery thresholds according to runtime conditions. To preserve confidentiality during aggregation and workload migration, PLOSHA-RMFR employs TEE-protected ciphertext transformation together with secure fog-scoped delegation without exposing plaintext sensor data or cryptographic material.
+
+The main contributions of this paper are summarized as follows:
+\begin{itemize}
+\item We propose Predictive Load-Sharing Hierarchical Aggregation (PLOSHA), which adaptively adjusts aggregation granularity according to predicted processing capacity, failure exposure, and node reliability. By combining adaptive micro-slot partitioning with hierarchical encrypted aggregation, PLOSHA reduces aggregation-loss exposure while preserving privacy-preserving aggregation efficiency.
+
+\item We develop a Risk-Aware Multi-Layer Fault Recovery (RMFR) model that integrates predictive delegation, localized micro-slot recovery, and reliability-aware failover into a unified recovery framework, reducing recovery overhead while maintaining aggregation continuity.
+
+\item We design a TEE-protected secure delegation architecture that enables confidential workload migration through enclave-confined state transfer and temporary credential provisioning without exposing sensitive data or cryptographic material.
+
+\item We introduce an Adaptive Feedback Learning and Threshold Optimization (AFLTO) mechanism that continuously optimizes aggregation and recovery thresholds based on aggregation quality, recovery urgency, and node reliability, enabling closed-loop self-adaptation.
+\end{itemize}
+
+
+
+\section{Related Work}
+\begin{table*}[t]
+\centering
+\caption{Comparison with representative fog and IIoT frameworks}
+\label{tab:comparison}
+\scriptsize
+\renewcommand{\arraystretch}{1.08}
+\setlength{\tabcolsep}{3.5pt}
+
+\begin{tabular}{lccccccc}
+\hline
+\textbf{Scheme}
+&
+\textbf{Adaptive}
+&
+\textbf{Predictive}
+&
+\textbf{Unified}
+&
+\textbf{Hier.}
+&
+\textbf{Encrypted}
+&
+\textbf{Secure}
+&
+\textbf{Fault-Loss}
+\\
+
+&
+\textbf{Resource}
+&
+\textbf{Adaptation}
+&
+\textbf{Recovery}
+&
+\textbf{Aggregation}
+&
+\textbf{Aggregation}
+&
+\textbf{Delegation}
+&
+\textbf{Mitigation}
+\\
+\hline
+
+FOCALB~\cite{ref11}
+& \cmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark \\
+
+ELECTRE~\cite{ref12}
+& \cmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark \\
+
+SDN-Based LB~\cite{ref15}
+& \cmark & P & \xmark & \xmark & \xmark & \xmark & \xmark \\
+
+FedDQN~\cite{ref22}
+& \cmark & \xmark & \xmark & \xmark & \xmark & \xmark & \xmark \\
+
+Replica Scheduling~\cite{ref19}
+& P & P & P & \xmark & \xmark & \xmark & \xmark \\
+
+Fault-Aware Scheduling~\cite{ref20}
+& P & \xmark & P & \xmark & \xmark & \xmark & \xmark \\
+
+Paillier Aggregation~\cite{ref7}
+& \xmark & \xmark & \xmark & \xmark & \cmark & \xmark & \xmark \\
+
+Robust IIoT ~\cite{ref24}
+& \xmark & \xmark & P & \xmark & \cmark & \xmark & P \\
+
+P2-SWAN~\cite{ref33}
+& \xmark & \xmark & \xmark & \xmark & \cmark & P & \xmark \\
+
+PRE-Based Delegation~\cite{ref27}
+& \xmark & \xmark & \xmark & \xmark & P & \cmark & \xmark \\
+
+\textbf{PLOSHA-RMFR (Ours)}
+&
+\textbf{\cmark}
+&
+\textbf{\cmark}
+&
+\textbf{\cmark}
+&
+\textbf{\cmark}
+&
+\textbf{\cmark}
+&
+\textbf{\cmark}
+&
+\textbf{\cmark}
+\\
+
+\hline
+\end{tabular}
+
+\vspace{1mm}
+
+\end{table*}
+Research related to resilient IIoT edge--fog systems can be broadly classified into three areas: adaptive resource management, fault-tolerant recovery mechanisms, and privacy-preserving aggregation with secure delegation. Although significant progress has been achieved in each area individually, existing solutions rarely integrate these capabilities within a unified framework capable of simultaneously optimizing efficiency, resilience, and confidentiality under dynamic IIoT workloads.
+
+\subsection{Adaptive Resource Management in Edge--Fog Computing}
+
+Efficient workload allocation remains a fundamental challenge in heterogeneous edge--fog environments, where computational capacity, communication latency, and energy availability vary significantly across nodes. Existing approaches can be broadly categorized into optimization-based, learning-based, and distributed resource-management schemes.
+
+Optimization-based methods employ heuristic, multi-criteria, and metaheuristic models to improve resource utilization and scheduling efficiency. Representative examples include FOCALB~\cite{ref11}, multi-criteria resource-allocation frameworks~\cite{ref12,ref13}, and energy-aware scheduling mechanisms~\cite{ref10}. Recent frameworks such as SIREN~\cite{ref32}, which combines game-theoretic scheduling with memory-driven Gray Wolf Optimization, and mobility-aware resource allocation~\cite{ref25} further improve adaptation in dynamic edge--cloud environments. However, their optimization processes often incur considerable computational overhead and frequent reconfiguration, limiting responsiveness under dynamic IIoT workloads.
+
+Learning-based approaches employ reinforcement learning, federated learning, and AI-assisted scheduling to adapt resource allocation according to changing operating conditions~\cite{ref14,ref15,ref16,ref22}. Recent studies also investigate intelligent network slicing and adaptive orchestration for multi-tier edge--cloud systems~\cite{ref17,ref26}. Although these methods improve long-term scheduling performance, they typically require extensive training, retraining, and computational resources, reducing their suitability for latency-sensitive industrial applications.
+
+Distributed resource-management schemes eliminate centralized bottlenecks through decentralized information exchange. Gossip-based dissemination and epidemic-style coordination protocols~\cite{ref30} provide scalable workload awareness without global system knowledge. However, they primarily focus on workload balancing and rarely consider failure risk or aggregation-loss exposure during scheduling.
+
+Overall, existing resource-management solutions mainly optimize latency, throughput, or energy consumption, while providing limited support for resilience-aware workload adaptation.
+
+\subsection{Fault-Tolerant Recovery in Edge--Fog Systems}
+
+Fault tolerance is critical in IIoT deployments because node failures, communication disruptions, and workload surges can significantly degrade service availability. Existing fault-tolerance techniques primarily rely on replication, checkpointing, task migration, or recovery-based scheduling.
+
+Several studies employ replication and redundancy mechanisms to improve service continuity~\cite{ref19,ref35}. Although replication enhances reliability, it increases storage consumption, communication overhead, and energy usage. Checkpointing and workflow-recovery approaches have also been proposed to support task continuation under failures~\cite{ref37,ref41}. However, these methods often introduce recovery latency and require maintaining additional execution-state information.
+
+Recent research explores fault-aware scheduling and adaptive offloading mechanisms for edge environments. Examples include fault-aware workflow scheduling under fluctuating cloud resources~\cite{ref37}, and preference-aware fault-tolerant embedding in serverless edge infrastructures~\cite{ref40}. EdgeHydra~\cite{ref42} further employs erasure coding to improve fault-tolerant edge data distribution. While these techniques improve resilience, they typically address failures only after they occur and treat resource allocation and fault recovery as separate optimization problems.
+
+Moreover, most existing solutions focus on service continuity rather than minimizing the amount of partially processed data lost during failures. The relationship between workload allocation, aggregation structure, and recovery cost therefore remains largely unexplored.
+
+\subsection{Privacy-Preserving Aggregation and Secure Delegation}
+
+Protecting sensitive IIoT data during processing and
+transmission has motivated extensive research on
+privacy-preserving aggregation and secure delegation.
+Additively homomorphic encryption, particularly the
+Paillier cryptosystem~\cite{ref34}, enables summation
+directly over encrypted sensor readings. Representative
+studies investigate multifunctional secure
+aggregation~\cite{ref7}, robust privacy-preserving
+aggregation for edge-supported IIoT~\cite{ref24},
+and privacy-preserving IoT computation~\cite{ref33}.
+
+Despite these advances, the joint optimization of
+aggregation granularity, checkpointing overhead,
+and reconstruction cost under dynamic fog-node
+conditions remains insufficiently explored.
+In particular, preserving authenticated intermediate
+aggregates independently of processing nodes is
+essential for selective reconstruction following
+node failures. Existing approaches provide limited
+support for coupling such recovery capabilities
+with predictive workload adaptation.
+
+Secure workload delegation introduces additional
+challenges because migrated tasks may require access
+to cryptographic keys and sensitive intermediate
+states. Proxy Re-Encryption (PRE)~\cite{ref27}
+supports delegated ciphertext transformation through
+authorized re-encryption keys. Alternatively,
+Trusted Execution Environments (TEEs) provide
+isolated execution and attestation-based credential
+provisioning~\cite{costan2016sgx}. Integrating
+these security capabilities with adaptive aggregation,
+scoped key provisioning, and fault recovery remains
+an important challenge in dynamic IIoT environments.
+
+Table~\ref{tab:comparison} compares PLOSHA-RMFR
+with representative fog-computing frameworks.
+Existing studies primarily address workload scheduling~\cite{ref11,ref12,ref15,ref22},
+fault-tolerant recovery~\cite{ref19,ref20},
+privacy-preserving computation~\cite{ref7,ref24,ref33},
+or secure delegation~\cite{ref27}.
+In contrast, our proposed PLOSHA-RMFR couples predictive workload
+adaptation with cost-aware hierarchical encrypted
+aggregation, durable micro-slot checkpointing, and
+generation-bound multi-layer recovery. This integration
+enables selective reconstruction of authenticated
+aggregation progress while preserving confidentiality
+and reducing recovery exposure under node failures.
+
+
+\section{Our Proposed PLOSHA-RMFR Scheme}
+
+This section presents the system model, threat model, and system process of our proposed PLOSHA-RMFR scheme. 
+\subsection{System Model}
+\label{sec:arch}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{System Model.png}
+\caption{PLOSHA-RMFR System Model}
+\label{fig:workflow}
+\end{figure}
+
+Fig.~\ref{fig:workflow} illustrates PLOSHA-RMFR,
+comprising four entities that separate distributed
+encrypted aggregation from trusted security and
+recovery coordination.
+
+\textbf{Industrial IoT Sensors ($\mathcal S$):}
+Sensors periodically collect industrial measurements
+and transmit authenticated encrypted reports.
+Each sensor maintains a unique identity,
+authentication credentials, persistent nonce state,
+and a bounded retransmission buffer. Logical
+domain assignments remain unchanged during
+delegation and mid-epoch failover.
+
+\textbf{Fog Nodes ($\mathcal F$):}
+Fog nodes execute adaptive hierarchical aggregation
+and recovery within attested TEE enclaves,
+performing report authentication, ciphertext
+transformation, duplicate suppression, and signed
+micro-slot checkpointing. Authenticated runtime
+telemetry supports predictive resource management.
+
+\textbf{Key and Reliability Management (KRM):}
+The KRM is a logically centralized trusted control
+plane responsible for key provisioning, attestation,
+reliability management, and recovery authorization.
+It maintains the durable registry $\mathcal I_{rec}$,
+including epoch manifests, checkpoint references,
+ownership generations, writer authorizations,
+and recovery-control state. The KRM retains the
+Paillier private key, while ciphertext transformation
+and aggregation remain distributed across fog
+enclaves.
+
+\textbf{Cloud Server ($\mathcal C$):}
+The cloud provides independent durable storage
+for signed micro-slot checkpoints and encrypted
+aggregates, together with authenticated coverage
+and recovery status. It processes ciphertexts
+without possessing sensor decryption keys or
+the Paillier private key.
+
+PLOSHA-RMFR operates in discrete epochs.
+PLOSHA selects aggregation granularity using
+predicted capacity, risk, and reconstruction costs.
+RMFR integrates predictive delegation, selective
+recovery, and bounded failover, while AFLTO
+adaptively adjusts recovery thresholds.
+Although processing is distributed, the trusted
+KRM remains a centralized security and
+availability dependency.
+
+
+\subsection{Threat Model}
+\label{sec:threat}
+
+We consider a probabilistic polynomial-time (PPT)
+adversary $\mathcal A$ capable of controlling
+network communications, compromising fog hosts
+and sensors, and disrupting aggregation and
+recovery operations.
+
+The cloud is honest-but-curious, following the
+protocol while attempting to infer sensitive
+information from ciphertexts, metadata, and
+communication patterns. Compromised fog hosts
+may manipulate untrusted memory, storage,
+operating-system state, and network traffic.
+The KRM, attested enclave execution, and
+attestation infrastructure are trusted.
+
+Sensor compromise exposes locally stored
+credentials, including shared domain-key versions.
+Confidentiality therefore applies only to
+unexposed key versions, while sensor-specific
+authentication prevents impersonation of
+uncompromised sensors.
+
+The adversary may attempt to:
+
+\begin{enumerate}
+
+\item \textbf{Confidentiality attacks:}
+Infer sensor readings from intercepted reports,
+ciphertexts, or protocol transcripts.
+
+\item \textbf{Credential compromise:}
+Extract exposed keys or credentials to access
+protected data or impersonate legitimate entities.
+
+\item \textbf{Aggregation manipulation:}
+Inject, modify, replay, or duplicate reports
+and checkpoints to corrupt aggregates or
+inflate completeness.
+
+\item \textbf{Recovery thrashing:}
+Induce repeated recovery operations through
+workload fluctuations or communication disruption.
+
+\item \textbf{Status manipulation:}
+Forge, modify, or replay telemetry and heartbeats
+to influence scheduling and recovery decisions.
+
+\item \textbf{Aggregation disruption:}
+Cause overload, communication interruption,
+or crash-stop failures that render node-local
+aggregation state inaccessible.
+
+\item \textbf{Unauthorized recovery:}
+Misuse recovery credentials or superseded
+ownership generations to obtain keys or
+submit conflicting updates.
+
+\end{enumerate}
+
+We assume secure cryptographic primitives,
+nonce-respecting encryption under unexposed
+keys, authenticated provisioning, and trusted
+measurement collection. Recovery requires
+availability of the KRM, independent durable
+storage, and sufficient eligible processing
+resources. KRM compromise, enclave security
+violations, and loss of durable recovery
+infrastructure are outside the considered model.
+
+The primary security objectives are:
+
+\begin{itemize}
+
+\item \textbf{Domain-Scoped Confidentiality:}
+Protect readings throughout aggregation,
+delegation, recovery, and storage under
+unexposed domain-key versions.
+
+\item \textbf{Compartmentalized Key Exposure:}
+Isolate key compromise from independently
+generated keys of other domains and versions.
+
+\item \textbf{Aggregation Integrity and Correctness:}
+Ensure aggregates represent uniquely included
+reports, with complete-sum correctness conditional
+on full coverage and valid plaintext bounds.
+
+\item \textbf{Authenticated Recovery and Replay
+Resistance:}
+Prevent unauthorized provisioning, duplicate
+inclusion, checkpoint rollback, and stale-owner
+updates.
+
+\item \textbf{Runtime Status Integrity:}
+Prevent telemetry forgery, modification, and
+replay under trusted measurement collection.
+
+\item \textbf{Bounded Recovery Activation:}
+Restrict recovery frequency through persistent
+activation budgets, cooldown intervals, and
+single-active recovery enforcement.
+
+\item \textbf{Conditional Availability and
+Reconstruction Efficiency:}
+Preserve durable aggregation progress and
+reconstruct only missing contributions.
+Complete-result availability requires full
+report coverage before the recovery deadline.
+
+\end{itemize}
+
+The framework does not guarantee measurement
+truthfulness for compromised sensors,
+confidentiality under exposed domain keys,
+or uninterrupted service under arbitrary
+denial-of-service attacks.
+
+
+
+\subsection{System Process}
+
+The PLOSHA-RMFR framework operates through five sequential phases where its details are described below. Table~\ref{tab:notation} summarizes the major notations used throughout the framework.
+
+\begin{table}[t]
+\centering
+\caption{Major Notations Used in PLOSHA-RMFR}
+\label{tab:notation}
+\scriptsize
+\renewcommand{\arraystretch}{1.05}
+\setlength{\tabcolsep}{3pt}
+
+\begin{tabular}{ll}
+\hline
+\textbf{Notation} & \textbf{Description} \\
+\hline
+
+$\mathcal{S}$ & Set of IIoT sensors \\
+$\mathcal{F}$ & Set of fog nodes \\
+$\mathcal{C}$ & Cloud server \\
+KRM & Key and Reliability Management module \\
+$F_i$ & Fog node $i$ \\
+$S_j$ & Sensor $j$ \\
+$k_i$ & Fog-scoped AES key of $F_i$ \\
+$(pk_P,sk_P)$ & Paillier public/private key pair \\
+$W_i(t)$ & Current workload of $F_i$ \\
+$\hat{W}_i(t)$ & Predicted workload of $F_i$ \\
+$Rel_i(t)$ & Reliability score of $F_i$ \\
+$Q_i(t)$ & Queue utilization of $F_i$ \\
+$L_i(t)$ & Communication latency of $F_i$ \\
+$\lambda_i$ & Estimated failure probability of $F_i$ \\
+$Risk_i$ & RMFR risk score \\
+$\tau$ & Overload threshold \\
+$\Delta$ & Aggregation epoch \\
+$m$ & Number of adaptive micro-slots \\
+$m^{*}$ & Optimal micro-slot number \\
+$\delta_k$ & Micro-slot $k$ \\
+$C_j$ & Paillier ciphertext of reading $j$ \\
+$C_{micro,k}$ & Micro-slot aggregate ciphertext \\
+$C_{agg,i}$ & Fog aggregate ciphertext \\
+$\alpha,\beta$ & EWMA weighting factors \\
+
+\hline
+\end{tabular}
+\end{table}
+
+
+\subsubsection*{\textbf{Phase I: System Initialization
+and Secure Provisioning}}
+
+This phase establishes cryptographic credentials,
+authenticated trust relationships, operational states,
+and durable recovery infrastructure for PLOSHA-RMFR.
+
+\textbf{Step 1: Entity Registration and Attestation}
+
+Let $\mathcal S=\{S_1,\ldots,S_M\}$ and
+$\mathcal F=\{F_1,\ldots,F_n\}$ denote the sets
+of IIoT sensors and fog nodes, respectively.
+The KRM registers each sensor with a unique
+identifier $SID_j$, sensor-specific authentication
+credentials, and its reporting configuration.
+
+The KRM generates a signing key pair
+$(pk_{\mathrm{KRM}},sk_{\mathrm{KRM}})$
+for authenticating epoch manifests, delegation
+and recovery credentials, and control messages.
+Let $H(\cdot)$ denote a collision-resistant
+hash function, with domain-separated and
+unambiguous encoding of authenticated structures.
+
+Each fog node $F_i\in\mathcal F$ undergoes
+remote attestation and is admitted only if
+$Attest(F_i)=1$. Attestation binds an
+enclave-generated signing key pair
+$(pk_{F_i},sk_{F_i})$ to the verified enclave
+identity and approved execution code.
+The KRM registers $pk_{F_i}$, while $sk_{F_i}$
+remains protected within the enclave.
+
+Successful attestation establishes a
+recipient-bound authenticated confidential
+channel for key provisioning and recovery
+authorization. Enclave signing keys authenticate
+runtime status reports, heartbeats, and
+micro-slot checkpoints.
+
+
+\textbf{Step 2: Sensor Association and Secure
+Key Provisioning}
+
+The KRM initializes the logical fog-domain
+assignment $\Gamma_D:\mathcal S\rightarrow
+\{1,\ldots,n\}$ and physical node assignment
+$\Gamma:\mathcal S\rightarrow\mathcal F$,
+where initially
+\begin{equation}
+\Gamma_D(S_j)=i
+\quad\Longrightarrow\quad
+\Gamma(S_j)=F_i.
+\end{equation}
+
+This separation preserves the logical aggregation
+and cryptographic context when physical execution
+is reassigned during delegation or failover.
+
+For each logical domain $i$, the KRM independently
+generates a versioned AES-256-GCM key
+$k_i^{(v_i)}$, initially with $v_i=0$, and
+securely provisions it to the authorized enclave
+and associated sensors.
+
+To ensure nonce uniqueness under the shared
+domain key, each sensor constructs a 96-bit
+nonce as
+\begin{equation}
+\nu_{rid}
+=
+p_{i,j}^{(v_i)}\parallel c_j,
+\label{eq:nonce-construction}
+\end{equation}
+where $p_{i,j}^{(v_i)}$ is a unique 32-bit
+sensor prefix under key version $v_i$ and
+$c_j$ is a persistent 64-bit monotonic counter.
+
+The counter is durably advanced before encryption
+and preserved across sensor restarts.
+If counter continuity cannot be established,
+the sensor suspends encryption until a fresh
+domain-key version is provisioned.
+Key rotation is enforced before counter exhaustion
+or applicable AES-GCM usage limits.
+Retransmissions reuse the original authenticated
+ciphertext and nonce without re-encryption.
+
+To prevent cross-sensor impersonation under
+the shared domain key, each sensor additionally
+receives an independent authentication key
+$k_j^{\mathrm{auth}}$. For an encrypted report
+$CT_{rid}$ with authenticated context $a_{rid}$,
+the sensor generates
+\begin{equation}
+\begin{aligned}
+\tau_{rid}
+=
+\mathsf{HMAC}_{k_j^{\mathrm{auth}}}
+\bigl(
+a_{rid}\parallel\nu_{rid}\parallel CT_{rid}
+\bigr).
+\end{aligned}
+\label{eq:sensor-authentication}
+\end{equation}
+
+The corresponding authentication key is
+provisioned only to authorized processing
+enclaves. Report admission requires verification
+of both the sensor-specific authentication tag
+and AES-GCM authentication.
+
+The KRM retains historical domain-key versions
+in protected storage throughout their authorized
+recovery periods. During delegation or failover,
+the required historical keys and scoped sensor
+authentication keys are provisioned exclusively
+to authorized enclaves through attestation-bound
+confidential channels.
+
+The logical domain and key version remain
+unchanged throughout the interrupted epoch.
+Fresh domain keys are activated for subsequent
+epochs following failover, while expired
+historical keys are securely retired.
+
+Sensors retain encrypted reports and their
+authentication metadata in bounded retransmission
+buffers until receiving authenticated
+acknowledgments of durable inclusion or reaching
+the recovery-retention deadline.
+
+
+\textbf{Step 3: Homomorphic Aggregation Setup}
+
+The KRM generates a Paillier key pair
+$(pk_P,sk_P)$ using security parameter $\lambda$,
+where $n_P$ denotes the Paillier modulus.
+The public key $pk_P$ is provisioned to all
+attested fog enclaves, while $sk_P$ remains
+protected within the KRM.
+
+The common Paillier encryption domain supports
+hierarchical aggregation and cross-node
+reconstruction without granting fog nodes
+decryption capability.
+
+Each admitted reading satisfies
+$d_{rid}\in[0,d_{\max}]\cap\mathbb Z$.
+For every epoch manifest, the KRM enforces
+\begin{equation}
+|\mathcal E_{i,e}|d_{\max}<n_P,
+\label{eq:plaintext-range}
+\end{equation}
+ensuring integer-sum correctness without
+modular overflow. The configured bound also
+respects the supported plaintext range of
+the Paillier implementation.
+
+
+\textbf{Step 4: Operational and Durable
+Recovery-State Initialization}
+
+For each physical fog node $F_i$, the KRM
+initializes $Rel_i(0)=1$ and the operational
+state
+\begin{equation}
+\mathbf{State}_i(0)=
+\begin{bmatrix}
+W_i(0)\\
+Q_i(0)\\
+L_i(0)\\
+Rel_i(0)
+\end{bmatrix},
+\end{equation}
+where $W_i(0)$, $Q_i(0)$, and $L_i(0)$ denote
+normalized workload, queue utilization, and
+communication latency, respectively.
+The initial predicted state is set to
+$\widehat{\mathbf{State}}_i(0)
+=\mathbf{State}_i(0)$.
+
+The KRM maintains authenticated heartbeat
+records and persistent status-report sequence
+numbers for freshness verification.
+Availability is initialized as $A_i(0)=1$
+only after successful availability verification.
+
+To support independent recovery, the KRM
+initializes a durable recovery-state registry
+$\mathcal I_{rec}$. For each logical domain $i$,
+it establishes
+\begin{equation}
+g_i=0,\qquad Owner_i=F_i,
+\end{equation}
+where $g_i$ denotes the ownership generation
+and $Owner_i$ identifies the authorized
+physical aggregation owner.
+
+The registry maintains authenticated epoch
+manifests, checkpoint references and versions,
+domain-key versions, current ownership,
+micro-slot writer authorizations, and
+finalization records.
+
+The cloud provides durable storage for signed
+micro-slot checkpoints independently of
+fog-node local storage. The KRM atomically
+registers checkpoint references only after
+verifying durable storage confirmation,
+current ownership generation, writer
+authorization, and predecessor version.
+
+To prevent recovery thrashing, the KRM
+initializes persistent recovery-control state
+for each logical domain and epoch:
+\begin{equation}
+RCState_{i,e}
+=
+(g_i,t_i^{\mathrm{last}},b_{i,e},
+f_{i,e},\mathsf{Active}_i),
+\end{equation}
+where $t_i^{\mathrm{last}}$ denotes the latest
+recovery activation time, $b_{i,e}$ and
+$f_{i,e}$ count non-emergency recovery
+activations and emergency failover attempts,
+respectively, and $\mathsf{Active}_i$ indicates
+an ongoing recovery operation.
+
+Initially,
+\begin{equation}
+b_{i,e}=f_{i,e}=0,\qquad
+\mathsf{Active}_i=0,
+\end{equation}
+with $t_i^{\mathrm{last}}=-\infty$ for the
+initial epoch. Recovery counters remain
+persistent across ownership transitions.
+The KRM configures the cooldown interval
+$T_{\mathrm{cool}}>0$, recovery budget
+$B_{\max}$, failover budget $B_{\mathrm{fail}}$,
+and recovery deadline.
+
+For AFLTO, the KRM initializes the historical
+performance profile $Hist_i(0)=1$ and a feasible
+threshold vector $\boldsymbol{\tau}_i(0)
+\in\mathcal T$, together with threshold-specific
+adaptation rates, escalation margins, and
+deadband parameters defined in Phase V.
+
+
+\textbf{Step 5: Initialization Output}
+
+The initialization procedure establishes
+\begin{equation}
+\begin{aligned}
+\mathcal O_{init}=\Bigl\{
+&pk_P,pk_{\mathrm{KRM}},
+\{pk_{F_i}\}_{i=1}^{n},\\
+&\Gamma_D,\Gamma,\mathcal I_{rec},\\
+&\{v_i,g_i,Owner_i,
+Ref(k_i^{(v_i)})\}_{i=1}^{n},\\
+&\{\mathbf{State}_i(0),A_i(0)\}_{i=1}^{n},\\
+&\{RCState_{i,0},Hist_i(0),
+\boldsymbol{\tau}_i(0)\}_{i=1}^{n}
+\Bigr\},
+\end{aligned}
+\end{equation}
+where $Ref(k_i^{(v_i)})$ denotes a protected
+key reference rather than the secret key.
+Sensitive authentication credentials, historical
+keys, and registry state remain under KRM
+control.
+
+The KRM constitutes a logically centralized
+trusted control plane, whereas ciphertext
+transformation and homomorphic aggregation
+are distributed across authorized fog enclaves.
+The initialized state supports predictive
+capacity estimation, adaptive partitioning,
+durable checkpointing, and bounded multi-layer
+fault recovery.
+\subsubsection*{\textbf{Phase II: Predictive Capacity
+and Risk Estimation}}
+
+This phase estimates future fog-node capacity
+and operational risk from authenticated runtime
+measurements to support adaptive aggregation,
+predictive delegation, and fault recovery.
+
+\textbf{Step 1: Authenticated Runtime State Collection}
+
+During each aggregation epoch $\Delta$, the
+attested enclave of fog node $F_i$ periodically
+generates a runtime status report
+\begin{equation}
+SR_i(t)=
+(i,e,q_i,t,W_i(t),Q_i(t)),
+\end{equation}
+where $q_i$ denotes a monotonically increasing
+status-report sequence number. Workload $W_i(t)$
+and queue utilization $Q_i(t)$ are obtained
+from enclave-maintained processing state.
+
+The enclave authenticates the report as
+\begin{equation}
+\sigma_i^{\mathrm{stat}}
+=
+\mathsf{Sign}_{sk_{F_i}}
+\bigl(H(\mathtt{STAT}\parallel SR_i(t))\bigr).
+\end{equation}
+
+The KRM accepts the report only if
+\begin{equation}
+\begin{aligned}
+\mathsf{Valid}_{\mathrm{stat}}(SR_i)
+={}&
+\mathsf{Verify}_{pk_{F_i}}
+\bigl(H(\mathtt{STAT}\parallel SR_i),
+\sigma_i^{\mathrm{stat}}\bigr)\\
+&\land Attest(F_i)
+\land(e=e^{\mathrm{cur}})\\
+&\land(q_i>q_i^{\mathrm{last}})\\
+&\land\mathsf{Fresh}(SR_i)\\
+&\land\mathsf{RangeValid}(SR_i).
+\end{aligned}
+\label{eq:status-validation}
+\end{equation}
+
+Upon acceptance, the KRM persistently updates
+$q_i^{\mathrm{last}}\leftarrow q_i$.
+Invalid, replayed, and expired reports are
+discarded. Sequence-number continuity is
+preserved across restarts or re-established
+through authenticated re-registration.
+
+The KRM independently monitors communication
+latency $L_i(t)$ and maintains the reliability
+score $Rel_i(t)$ from observed recovery outcomes.
+The authenticated runtime state is
+\begin{equation}
+\mathbf{State}_i(t)=
+\begin{bmatrix}
+W_i(t)\\
+Q_i(t)\\
+L_i(t)\\
+Rel_i(t)
+\end{bmatrix},
+\end{equation}
+where all components are normalized to $[0,1]$.
+
+The KRM additionally monitors freshness-protected
+heartbeats to determine operational availability:
+\begin{equation}
+A_i(t)=
+\begin{cases}
+1, & t-t_i^{hb}\leq T_{hb},\\
+0, & \text{otherwise},
+\end{cases}
+\end{equation}
+where $t_i^{hb}$ is the KRM reception time of
+the latest valid heartbeat and $T_{hb}$ is
+the configured timeout.
+
+Heartbeat expiration indicates operational
+unavailability and triggers a failover request
+independently of runtime aggregation state.
+Authentication protects measurement integrity
+and freshness, while measurement accuracy
+remains conditional on trusted collection sources.
+
+
+\textbf{Step 2: Future State Prediction}
+
+For available nodes with fresh runtime state,
+PLOSHA employs an Exponentially Weighted Moving
+Average (EWMA) to estimate the next operating
+state:
+\begin{equation}
+\widehat{\mathbf{State}}_i(t+1)
+=
+\alpha\mathbf{State}_i(t)
++
+(1-\alpha)\widehat{\mathbf{State}}_i(t),
+\end{equation}
+where $\alpha\in(0,1)$ and
+$\widehat{\mathbf{State}}_i(0)
+=\mathbf{State}_i(0)$.
+
+The predicted state comprises
+\begin{equation}
+\widehat{\mathbf{State}}_i(t+1)=
+\begin{bmatrix}
+\widehat W_i(t+1)\\
+\widehat Q_i(t+1)\\
+\widehat L_i(t+1)\\
+\widehat{Rel}_i(t+1)
+\end{bmatrix}.
+\end{equation}
+
+Since EWMA is a convex combination of normalized
+states, all predicted components remain in $[0,1]$.
+If fresh telemetry is unavailable, the KRM
+suspends prediction updates and excludes the
+node from new workload allocation and recovery
+candidate selection until valid measurements
+become available.
+
+
+\textbf{Step 3: Effective Aggregation Capacity
+Estimation}
+
+The normalized effective capacity score weights
+predicted resource availability by reliability:
+\begin{equation}
+\begin{aligned}
+Cap_i(t+1)
+={}&\widehat{Rel}_i(t+1)
+\Bigl[1-
+\bigl(\omega_w\widehat W_i(t+1)\\
+&+\omega_q\widehat Q_i(t+1)
++\omega_l\widehat L_i(t+1)\bigr)
+\Bigr],
+\end{aligned}
+\end{equation}
+where
+\begin{equation}
+\omega_w+\omega_q+\omega_l=1,
+\qquad
+\omega_w,\omega_q,\omega_l\geq0.
+\end{equation}
+
+Thus, $Cap_i(t+1)\in[0,1]$, with larger
+values indicating greater predicted resource
+availability and operational reliability.
+This score represents relative processing
+suitability rather than absolute throughput.
+
+
+\textbf{Step 4: Failure Exposure Analysis}
+
+The failure exposure score captures simultaneous
+workload pressure, queue congestion, and
+reliability degradation:
+\begin{equation}
+FE_i(t)=
+\widehat W_i(t+1)
+\widehat Q_i(t+1)
+\bigl(1-\widehat{Rel}_i(t+1)\bigr).
+\end{equation}
+
+The multiplicative formulation emphasizes
+concurrent adverse operating conditions,
+yielding a normalized heuristic exposure score
+$FE_i(t)\in[0,1]$, rather than a calibrated
+failure probability.
+
+
+\textbf{Step 5: Operational Risk Estimation}
+
+The operational risk combines predicted
+capacity degradation and failure exposure:
+\begin{equation}
+Risk_i(t)=
+\eta_1\bigl(1-Cap_i(t+1)\bigr)
++\eta_2 FE_i(t),
+\end{equation}
+where
+\begin{equation}
+\eta_1+\eta_2=1,
+\qquad
+\eta_1,\eta_2\geq0.
+\end{equation}
+
+Consequently, $Risk_i(t)\in[0,1]$.
+For unavailable nodes or nodes lacking fresh
+runtime measurements, the KRM conservatively
+overrides the predictive scores:
+\begin{equation}
+Cap_i(t+1)=0,\quad
+FE_i(t)=1,\quad
+Risk_i(t)=1.
+\end{equation}
+
+This override prevents stale predictions from
+influencing workload allocation or recovery
+candidate selection.
+
+
+\textbf{Step 6: Risk Classification}
+
+The KRM classifies each fog node as
+\begin{equation}
+Status_i(t)=
+\begin{cases}
+\mathsf{Unavailable}, & A_i(t)=0,\\
+\mathsf{Critical}, &
+A_i(t)=1\land Risk_i(t)\geq\tau_r,\\
+\mathsf{Stable}, & \text{otherwise},
+\end{cases}
+\end{equation}
+where $\tau_r$ is the adaptive risk threshold
+maintained by AFLTO.
+
+Unavailable nodes trigger Layer-III failover
+requests, whereas critical nodes undergo
+recovery-mode assessment in Phase IV.
+Nodes with stale telemetry remain excluded
+from new workload allocation and recovery
+candidate selection.
+
+Recovery activation is governed by the
+persistent recovery-control state, cooldown
+interval, and activation budgets established
+in Phase I and enforced in Phase IV.
+
+
+\textbf{Step 7: Prediction Output}
+
+The prediction phase generates
+\begin{equation}
+\mathbf{Pred}_i(t)=
+\begin{bmatrix}
+Cap_i(t+1)\\
+FE_i(t)\\
+Risk_i(t)\\
+A_i(t)
+\end{bmatrix}.
+\end{equation}
+
+PLOSHA uses predicted capacity and operational
+risk to determine cost-aware aggregation
+granularity, while RMFR uses risk, availability,
+and authenticated coverage to coordinate
+predictive delegation, selective recovery,
+and bounded failover.
+\subsubsection*{\textbf{Phase III: Predictive
+Load-Sharing Hierarchical Aggregation}}
+
+PLOSHA integrates cost-aware aggregation planning,
+hierarchical homomorphic aggregation, and Durable
+Micro-Slot Checkpointing (DMC) to balance operational
+overhead and reconstruction cost while preserving
+aggregation progress independently of fog-node
+availability.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 1: Cost-Aware Adaptive Aggregation Planning}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+For each logical domain $i$, let $F_{\ell}=Owner_i$
+denote its currently authorized physical owner.
+PLOSHA obtains $\mathbf{Pred}_{\ell}(t)$ from
+Phase II and determines aggregation granularity
+by balancing checkpointing overhead against
+risk-weighted reconstruction cost.
+
+Let $N_{i,e}$ denote the expected number of reports
+in epoch $e$, derived from registered sensor
+schedules. The incremental per-slot overhead is
+modeled as
+\begin{equation}
+a_i(t)=
+\frac{\beta_p}
+{\max\{Cap_{\ell}(t+1),c_0\}}
++\beta_c+\beta_s,
+\label{eq:partition-overhead}
+\end{equation}
+where $\beta_p>0$ and $\beta_c,\beta_s\geq0$
+represent marginal computation, communication,
+and durable storage costs, respectively, and
+$c_0\in(0,1]$ bounds the capacity denominator.
+
+Under approximately uniform report distribution
+and timely checkpoint registration, the
+reconstruction exposure of a single uncheckpointed
+micro-slot is approximated by $N_{i,e}/m$.
+The risk-weighted reconstruction coefficient is
+\begin{equation}
+b_i(t)=Risk_{\ell}(t)
+\beta_{\mathrm{rec}}N_{i,e},
+\label{eq:partition-recovery}
+\end{equation}
+where $\beta_{\mathrm{rec}}>0$ represents the
+per-report reconstruction cost, including
+retransmission, authentication, and cryptographic
+transformation. All coefficients use a common
+normalized cost unit.
+
+The optimal aggregation granularity is
+\begin{equation}
+m^{*}=
+\arg\min_{m\in\{1,\ldots,m_{\max}\}}
+J_i(m),
+\quad
+J_i(m)=a_i(t)m+\frac{b_i(t)}{m}.
+\label{eq:partition-objective}
+\end{equation}
+
+For $b_i(t)>0$,
+\begin{equation}
+J_i'(m)=a_i(t)-\frac{b_i(t)}{m^2},
+\qquad
+J_i''(m)=\frac{2b_i(t)}{m^3}>0.
+\end{equation}
+
+The constrained continuous minimizer is
+\begin{equation}
+\bar m_i=
+\min\left\{
+m_{\max},
+\max\left\{1,
+\sqrt{\frac{b_i(t)}{a_i(t)}}\right\}
+\right\}.
+\end{equation}
+
+By convexity, the exact integer optimum is
+\begin{equation}
+m^{*}=
+\arg\min_{m\in
+\{\lfloor\bar m_i\rfloor,\lceil\bar m_i\rceil\}}
+J_i(m),
+\label{eq:optimal-partition}
+\end{equation}
+with ties resolved toward the smaller $m$.
+For $b_i(t)=0$, $m^{*}=1$.
+
+Furthermore,
+\begin{equation}
+J_i(m+1)-J_i(m)
+=
+a_i(t)-\frac{b_i(t)}{m(m+1)}.
+\end{equation}
+Thus, increasing granularity from $m$ to $m+1$
+is beneficial precisely when
+\begin{equation}
+b_i(t)>a_i(t)m(m+1).
+\label{eq:partition-condition}
+\end{equation}
+
+The analytical solution requires at most two
+objective evaluations, yielding $O(1)$ selection
+complexity once the coefficients are available.
+Higher risk favors finer partitioning when the
+reconstruction benefit outweighs checkpointing
+overhead.
+
+The objective approximates single-slot
+reconstruction exposure rather than arbitrary
+outage-induced loss. Actual recovery depends on
+durably registered report coverage.
+Planning is performed before epoch collection
+using fresh telemetry from an available owner.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 2: Adaptive Epoch Partitioning}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+Using $m^{*}$, PLOSHA partitions epoch $e$
+into disjoint micro-slots:
+\begin{equation}
+\mathcal D_{i,e}
+=
+\{\delta_k\}_{k=1}^{m^{*}},
+\qquad
+|\delta_k|=\frac{\Delta}{m^{*}}.
+\end{equation}
+
+The KRM derives the expected report set
+$\mathcal E_{i,e,k}$ for each micro-slot from
+registered sensor assignments and reporting
+schedules. Each report has a unique identifier
+\begin{equation}
+rid=(SID_j,e,k,q),
+\end{equation}
+where $q$ denotes its scheduled sequence number
+within $\delta_k$.
+
+The epoch-wide expected coverage is
+\begin{equation}
+\mathcal E_{i,e}
+=
+\biguplus_{k=1}^{m^{*}}\mathcal E_{i,e,k},
+\qquad
+N_{i,e}=|\mathcal E_{i,e}|.
+\end{equation}
+
+Before collection, the KRM authenticates and
+registers the epoch manifest
+\begin{equation}
+\mathcal M_{i,e}
+=
+(i,e,\mathcal D_{i,e},
+\mathcal E_{i,e},v_i)
+\end{equation}
+in $\mathcal I_{rec}$, with digest
+$h_{i,e}=H(\mathcal M_{i,e})$.
+
+The manifest fixes epoch boundaries, expected
+report coverage, aggregation granularity, and
+key-version binding. These parameters remain
+unchanged during delegation and failover.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 3: Authenticated Data Collection
+and Ciphertext Transformation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+Sensor $S_j$ encrypts reading $d_{rid}$ using
+the versioned domain key:
+\begin{equation}
+CT_{rid}
+=
+\mathsf{AEAD.Enc}_{k_i^{(v_i)}}
+(\nu_{rid},d_{rid};a_{rid}),
+\end{equation}
+where $\nu_{rid}$ follows the nonce construction
+in Eq.~\eqref{eq:nonce-construction}, and
+$a_{rid}=(i,rid,v_i)$ binds the logical domain,
+report identity, and key version.
+
+The sensor generates the authentication tag
+$\tau_{rid}$ according to
+Eq.~\eqref{eq:sensor-authentication} and submits
+the report envelope
+\begin{equation}
+P_{rid}=
+(a_{rid},\nu_{rid},CT_{rid},\tau_{rid}).
+\end{equation}
+
+Let $\mathcal R_{i,e,k}^{\mathrm{cur}}$ denote
+the current included-report set, comprising
+restored checkpoint coverage and newly admitted
+contributions.
+
+Before ciphertext transformation, the authorized
+enclave verifies
+\begin{equation}
+\begin{aligned}
+\mathsf{Valid}_{rid}
+={}&
+\mathsf{AuthValid}(P_{rid})
+\land\mathsf{ContextValid}(a_{rid})\\
+&\land rid\in\mathcal E_{i,e,k}\\
+&\land rid\notin
+\mathcal R_{i,e,k}^{\mathrm{cur}},
+\end{aligned}
+\label{eq:report-validation}
+\end{equation}
+where $\mathsf{AuthValid}$ verifies the
+sensor-specific HMAC and
+$\mathsf{ContextValid}$ verifies the registered
+sensor identity, logical domain, epoch, slot,
+and key version against the manifest.
+
+For an admissible report, the enclave performs
+\begin{align}
+d_{rid}
+&=
+\mathsf{AEAD.Dec}_{k_i^{(v_i)}}
+(\nu_{rid},CT_{rid};a_{rid}),\\
+C_{rid}
+&=
+\mathsf{Enc}_{pk_P}(d_{rid}).
+\end{align}
+
+Reports failing AES-GCM authentication or
+the configured plaintext-range constraints
+are rejected before Paillier encryption.
+
+Admission and duplicate checking are serialized
+with the aggregate and coverage updates in
+Step~4. Thus, concurrent retransmissions cannot
+cause repeated homomorphic inclusion.
+Plaintext readings are erased after transformation.
+
+Sensors retain the original report envelope
+until receiving an authenticated acknowledgment
+of durable inclusion or reaching the configured
+retention deadline. Retransmission does not
+generate a new ciphertext or nonce.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 4: Micro-Slot Aggregation and
+Durable Checkpointing}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+For each micro-slot, the authorized enclave
+initializes its aggregate and coverage from the
+latest registered checkpoint, or
+$C_{\mathrm{micro},k}=1$ and
+$\mathcal R_{i,e,k}=\emptyset$ if none exists.
+
+For each newly admitted report, the enclave
+atomically updates
+\begin{equation}
+\begin{aligned}
+C_{\mathrm{micro},k}
+&\leftarrow
+C_{\mathrm{micro},k}C_{rid}
+\bmod n_P^2,\\
+\mathcal R_{i,e,k}
+&\leftarrow
+\mathcal R_{i,e,k}\cup\{rid\},
+\end{aligned}
+\label{eq:atomic-report-inclusion}
+\end{equation}
+where the identifier must remain absent from
+the current coverage at the update point.
+
+Consequently,
+\begin{equation}
+C_{\mathrm{micro},k}
+=
+\prod_{rid\in\mathcal R_{i,e,k}}
+C_{rid}
+\pmod{n_P^2},
+\end{equation}
+and
+\begin{equation}
+\mathsf{Dec}_{sk_P}(C_{\mathrm{micro},k})
+=
+\sum_{rid\in\mathcal R_{i,e,k}}
+d_{rid}
+\pmod{n_P}.
+\end{equation}
+
+At micro-slot closure, DMC constructs
+\begin{equation}
+\begin{aligned}
+CP_{i,e,k}=\big(
+&i,e,k,g_i,v_i,s_k,\\
+&C_{\mathrm{micro},k},
+\mathcal R_{i,e,k},h_{i,e}
+\big),
+\end{aligned}
+\end{equation}
+where $g_i$ denotes the ownership generation
+and $s_k$ is the checkpoint version.
+
+The authorized slot-writer enclave $F_{\ell}$
+generates
+\begin{equation}
+\sigma_{i,e,k}
+=
+\mathsf{Sign}_{sk_{F_{\ell}}}
+\bigl(H(CP_{i,e,k})\bigr).
+\end{equation}
+
+The signed checkpoint is persisted in durable
+cloud storage independently of the producing
+fog node. Upon receiving authenticated storage
+confirmation, the KRM verifies checkpoint
+authenticity, manifest binding, coverage,
+writer authorization, and ownership generation.
+
+For an existing checkpoint with version
+$s_k^{\mathrm{cur}}$, registration requires
+\begin{equation}
+\begin{aligned}
+g_i&=g_i^{\mathrm{cur}},\\
+s_k&=s_k^{\mathrm{cur}}+1,\\
+\mathcal R_{i,e,k}^{\mathrm{cur}}
+&\subseteq\mathcal R_{i,e,k}
+\subseteq\mathcal E_{i,e,k},
+\end{aligned}
+\label{eq:checkpoint-admission}
+\end{equation}
+where $\mathcal R_{i,e,k}^{\mathrm{cur}}$
+here denotes the latest registered coverage.
+An absent checkpoint is represented by version
+zero and empty coverage.
+
+The KRM atomically registers the new checkpoint
+reference conditional on the expected predecessor
+version, current generation, and writer
+authorization. Conflicting or stale updates
+are rejected.
+
+Sensors receive authenticated inclusion
+acknowledgments only after successful durable
+registration. Duplicate reports already covered
+by a registered checkpoint may be acknowledged
+again without modifying the aggregate.
+Incomplete micro-slots are checkpointed with
+their actual authenticated coverage.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 5: Hierarchical Fog Aggregation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+Let $\mathcal K_{i,e}$ denote the micro-slots
+with valid registered checkpoints. The KRM or
+authorized enclave reconstructs the fog-level
+aggregate and coverage from their latest
+accepted versions:
+\begin{align}
+C_{\mathrm{agg},i}
+&=
+\prod_{k\in\mathcal K_{i,e}}
+C_{\mathrm{micro},k}
+\pmod{n_P^2},\\
+\mathcal R_{i,e}
+&=
+\biguplus_{k\in\mathcal K_{i,e}}
+\mathcal R_{i,e,k}.
+\end{align}
+
+By additive homomorphism and disjoint coverage,
+\begin{equation}
+\mathsf{Dec}_{sk_P}(C_{\mathrm{agg},i})
+=
+\sum_{rid\in\mathcal R_{i,e}}
+d_{rid}
+\pmod{n_P}.
+\end{equation}
+
+Previously registered checkpoints remain valid
+reconstruction inputs after ownership transitions.
+Thus, completed contributions remain reusable
+after whole-node failure without repeating
+their cryptographic transformation.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 6: Completeness Assessment and
+Aggregation Output}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+The KRM derives epoch completeness and missing
+coverage from the registered checkpoints:
+\begin{align}
+V_i(t)
+&=
+\frac{|\mathcal R_{i,e}|}
+{|\mathcal E_{i,e}|},\\
+\mathcal U_{i,e}
+&=
+\mathcal E_{i,e}\setminus\mathcal R_{i,e},
+\end{align}
+where $|\mathcal E_{i,e}|>0$.
+
+Since report identifiers are unique and
+\begin{equation}
+\mathcal R_{i,e,k}\subseteq\mathcal E_{i,e,k},
+\qquad
+\mathcal R_{i,e}\subseteq\mathcal E_{i,e},
+\end{equation}
+the completeness invariant is
+\begin{equation}
+0\leq V_i(t)\leq1.
+\label{eq:completeness-bound}
+\end{equation}
+
+For mid-epoch assessment, let
+$\mathcal E_{i,e}^{\mathrm{due}}(t)$ denote
+reports scheduled by time $t$.
+To avoid premature recovery activation during
+ongoing collection, define checkpoint-due coverage
+as
+\begin{equation}
+\mathcal E_{i,e}^{\mathrm{cp}}(t)
+=
+\biguplus_{\substack{
+k:\,t_k^{\mathrm{end}}+T_{\mathrm{cp}}\leq t}}
+\mathcal E_{i,e,k},
+\end{equation}
+where $t_k^{\mathrm{end}}$ is the closing time
+of micro-slot $\delta_k$ and $T_{\mathrm{cp}}$
+is the configured checkpoint-registration
+grace period.
+
+The operational completeness is
+\begin{equation}
+V_i^{\mathrm{op}}(t)=
+\frac{
+|\mathcal R_{i,e}\cap
+\mathcal E_{i,e}^{\mathrm{cp}}(t)|
+}{
+|\mathcal E_{i,e}^{\mathrm{cp}}(t)|
+},
+\label{eq:operational-completeness}
+\end{equation}
+with $V_i^{\mathrm{op}}(t)=1$ when no
+checkpoint coverage is due.
+
+Let $F_{\ell}=Owner_i$ denote the current
+physical owner. The recovery request indicator is
+\begin{equation}
+\Phi_i(t)=
+\begin{cases}
+1,& A_{\ell}(t)=0
+\lor V_i^{\mathrm{op}}(t)<\tau_v,\\
+0,& \text{otherwise},
+\end{cases}
+\end{equation}
+where $\tau_v\in(0,1]$ is maintained by AFLTO.
+
+The indicator requests recovery assessment,
+whereas actual activation is subject to the
+cooldown, activation budgets, and ownership
+controls in Phase IV.
+
+Following a crash and ownership fencing,
+only missing reports already due are eligible
+for immediate retransmission:
+\begin{equation}
+\mathcal U_{i,e}^{\mathrm{due}}(t)
+=
+\mathcal E_{i,e}^{\mathrm{due}}(t)
+\setminus\mathcal R_{i,e}.
+\end{equation}
+
+During non-emergency recovery, retransmission
+targets missing checkpoint-due contributions,
+avoiding interference with active micro-slot
+collection.
+
+At the final recovery deadline,
+$\mathcal E_{i,e}^{\mathrm{cp}}(t)
+=\mathcal E_{i,e}$ and
+$V_i^{\mathrm{op}}(t)=V_i(t)$.
+The threshold controls recovery requests,
+whereas exact completeness requires
+$\mathcal U_{i,e}=\emptyset$.
+
+The KRM constructs
+\begin{equation}
+\begin{aligned}
+Agg_i(t)=\big(
+&i,e,g_i,m^{*},C_{\mathrm{agg},i},\\
+&\mathcal R_{i,e},\mathcal U_{i,e},
+V_i(t),V_i^{\mathrm{op}}(t),\\
+&\Phi_i(t),\mathbf{Pred}_{\ell}(t),
+Rel_{\ell}(t)
+\big)
+\end{aligned}
+\end{equation}
+from the registered manifest, durable
+checkpoints, and current owner state, and
+forwards it to RMFR without requiring access
+to the original fog node.
+
+\subsubsection*{\textbf{Phase IV: Risk-Aware
+Multi-Layer Fault Recovery (RMFR)}}
+
+RMFR integrates predictive delegation, selective
+reconstruction, and reliability-aware failover
+using durable aggregation state. The KRM
+periodically evaluates recovery urgency during
+active epochs and asynchronously responds to
+heartbeat timeouts. Recovery operations are
+subject to persistent activation budgets,
+ownership fencing, and recovery deadlines,
+while unaffected slots continue aggregation.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 1: Recovery Urgency Evaluation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+For each logical domain $i$, let $F_{\ell}=Owner_i$
+denote its current physical owner. Using $Agg_i(t)$,
+the KRM computes recovery urgency as
+\begin{equation}
+\begin{aligned}
+RU_i(t)
+={}&\rho_1 Risk_{\ell}(t)
++\rho_2\bigl(1-V_i^{\mathrm{op}}(t)\bigr)\\
+&+\rho_3\bigl(1-Rel_{\ell}(t)\bigr),
+\end{aligned}
+\end{equation}
+where $\sum_{r=1}^{3}\rho_r=1$ and $\rho_r\geq0$.
+
+Thus, $RU_i(t)\in[0,1]$ captures operational
+risk, checkpoint-due incompleteness, and
+reliability degradation. If $A_{\ell}(t)=0$,
+the KRM sets $RU_i(t)=1$.
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 2: Priority-Aware and Bounded
+Recovery Activation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+The KRM first evaluates the failover condition
+\begin{equation}
+\begin{aligned}
+B_i(t)
+={}&(A_{\ell}(t)=0)
+\lor(RU_i(t)\geq\tau_3)\\
+&\lor(Rel_{\ell}(t)\leq\tau_f).
+\end{aligned}
+\end{equation}
+
+The requested recovery mode is
+\begin{equation}
+Mode_i(t)=
+\begin{cases}
+\mathsf{Failover},
+& B_i(t),\\
+\mathsf{MicroRecovery},
+& \neg B_i(t)\land\Phi_i(t)=1,\\
+\mathsf{Delegation},
+& \neg B_i(t)\land\Phi_i(t)=0\\
+& \quad\land RU_i(t)\geq\tau_1,\\
+\mathsf{Normal},
+& \text{otherwise},
+\end{cases}
+\label{eq:recovery-mode}
+\end{equation}
+where $0\leq\tau_1<\tau_2<\tau_3\leq1$.
+
+For delegation, $\tau_1\leq RU_i(t)<\tau_2$
+indicates standby preparation, whereas
+$\tau_2\leq RU_i(t)<\tau_3$ enables active
+micro-slot offloading.
+
+To prevent recovery thrashing, the KRM uses
+the persistent $RCState_{i,e}$ initialized
+in Phase I. A non-emergency recovery operation
+is admitted only if
+\begin{equation}
+\begin{aligned}
+\mathsf{Allow}_i(t)
+={}&(\mathsf{Active}_i=0)\\
+&\land(t-t_i^{\mathrm{last}}\geq T_{\mathrm{cool}})\\
+&\land(b_{i,e}<B_{\max})\\
+&\land(t<t_{i,e}^{\mathrm{deadline}}).
+\end{aligned}
+\label{eq:recovery-guard}
+\end{equation}
+
+Upon admission, the KRM atomically updates
+\begin{equation}
+\begin{aligned}
+b_{i,e}&\leftarrow b_{i,e}+1,\\
+t_i^{\mathrm{last}}&\leftarrow t,\\
+\mathsf{Active}_i&\leftarrow1.
+\end{aligned}
+\end{equation}
+
+Repeated triggers are coalesced into the active
+operation. The active flag is cleared upon
+completion, termination, or timeout.
+
+Heartbeat-based unavailability permits emergency
+failover to bypass the cooldown, subject to
+$f_{i,e}<B_{\mathrm{fail}}$ and the recovery
+deadline. The KRM terminates or supersedes any
+conflicting operation before atomically admitting
+the failover attempt and incrementing $f_{i,e}$.
+
+Since activation counters persist across ownership
+transitions, the total number of admitted recovery
+operations within an epoch is bounded by
+\begin{equation}
+\begin{aligned}
+N_i^{\mathrm{act}}(e)
+\leq{}&
+\min\left\{
+B_{\max},
+1+\left\lfloor
+\frac{\Delta}{T_{\mathrm{cool}}}
+\right\rfloor
+\right\}\\
+&+B_{\mathrm{fail}},
+\end{aligned}
+\label{eq:recovery-activation-bound}
+\end{equation}
+for activations occurring within $\Delta$.
+Recovery requests exceeding the applicable
+budget are deferred or terminated at the deadline.
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 3: Recovery Candidate Selection}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+For delegation or failover, the KRM constructs
+the eligible candidate set
+\begin{equation}
+\begin{aligned}
+\mathcal N_i^{elig}(t)=
+\bigl\{F_j\in\mathcal N_i\setminus\{F_{\ell}\}:&
+\\[-2mm]
+&A_j(t)=1,\ Attest(F_j)=1,\\
+&\mathsf{FreshState}_j(t)=1,\\
+&Cap_j(t+1)\geq c_{\min},\\
+&Rel_j(t)>\tau_f,\\
+&Risk_j(t)<\tau_r
+\bigr\},
+\end{aligned}
+\end{equation}
+where $c_{\min}>0$ denotes the minimum effective
+capacity score required for recovery.
+
+Each candidate is evaluated as
+\begin{equation}
+\begin{aligned}
+U_j(t)
+={}&\alpha_c Cap_j(t+1)
++\alpha_r Rel_j(t)\\
+&+\alpha_k\bigl(1-Risk_j(t)\bigr),
+\end{aligned}
+\end{equation}
+where $\alpha_c+\alpha_r+\alpha_k=1$
+and $\alpha_c,\alpha_r,\alpha_k\geq0$.
+
+The KRM selects
+\begin{equation}
+F_i^{*}
+=
+\arg\max_{F_j\in\mathcal N_i^{elig}(t)}
+U_j(t)
+\end{equation}
+and reserves sufficient processing resources
+before issuing authorization. If no candidate
+is eligible or resource reservation fails,
+recovery remains pending until reassessment
+or the recovery deadline.
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 4: Layer-I Predictive Delegation}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+For an admitted delegation request, the KRM
+constructs the authenticated delegation state
+package
+\begin{equation}
+\begin{aligned}
+DSP_i(t)=\big(
+&i,e,g_i,h_{i,e},m^{*},\\
+&\{Ref(CP_{i,e,k})\}_{k\in\mathcal K_{i,e}},\\
+&\mathbf{Pred}_{\ell}(t),t_{\exp}^{del}
+\big).
+\end{aligned}
+\end{equation}
+
+Standby delegation reserves resources and
+prepares authorized checkpoint metadata.
+Active delegation offloads selected future
+micro-slots using a signed credential binding
+the logical domain, recipient enclave, epoch,
+ownership generation, key version, authorized
+slots, and expiration time.
+
+The KRM assigns each delegated slot a single
+authorized writer and provisions the required
+domain and sensor-authentication keys through
+the attestation-bound channel.
+
+Delegated reports retain their original logical
+domain and report identifiers. The current
+owner retains epoch-level ownership, while
+delegated checkpoints are registered under
+the same manifest and generation using the
+DMC procedure in Phase III.
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 5: Layer-II Selective Micro-Slot
+Recovery}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+For non-emergency selective recovery, RMFR
+targets missing checkpoint-due reports:
+\begin{equation}
+\mathcal U_{i,e}^{\mathrm{cp}}(t)
+=
+\mathcal E_{i,e}^{\mathrm{cp}}(t)
+\setminus\mathcal R_{i,e}.
+\end{equation}
+
+Following crash-stop fencing in Step~6,
+the recovery scope expands to all missing
+reports already due:
+\begin{equation}
+\mathcal U_{i,e}^{\mathrm{due}}(t)
+=
+\mathcal E_{i,e}^{\mathrm{due}}(t)
+\setminus\mathcal R_{i,e}.
+\end{equation}
+
+Let $\mathcal U_i^{\mathrm{tar}}(t)$ denote
+the applicable recovery scope. The affected
+micro-slots are
+\begin{equation}
+\mathcal D_{i,e}^{miss}
+=
+\left\{
+\delta_k\in\mathcal D_{i,e}:
+\mathcal U_{i,e,k}\neq\emptyset
+\right\},
+\end{equation}
+where
+\begin{equation}
+\mathcal U_{i,e,k}
+=
+\mathcal E_{i,e,k}
+\cap\mathcal U_i^{\mathrm{tar}}(t).
+\end{equation}
+
+The authorized writer restores the latest
+registered checkpoint and requests the missing
+report envelopes from sensor buffers or
+available local ciphertext storage.
+
+Let $\mathcal B_{i,e,k}\subseteq
+\mathcal U_{i,e,k}$ denote the unique reports
+successfully authenticated and recovered.
+Applying the atomic inclusion procedure in
+Eq.~\eqref{eq:atomic-report-inclusion} yields
+\begin{equation}
+C_{\mathrm{micro},k}^{rec}
+=
+C_{\mathrm{micro},k}
+\prod_{rid\in\mathcal B_{i,e,k}}
+C_{rid}
+\pmod{n_P^2},
+\end{equation}
+and
+\begin{equation}
+\mathcal R_{i,e,k}^{rec}
+=
+\mathcal R_{i,e,k}
+\cup\mathcal B_{i,e,k}.
+\end{equation}
+
+An absent checkpoint is initialized with
+$C_{\mathrm{micro},k}=1$ and
+$\mathcal R_{i,e,k}=\emptyset$.
+Since recovered identifiers are disjoint
+from existing coverage, preserved contributions
+are not included again.
+
+Updated checkpoints are registered through
+DMC according to
+Eq.~\eqref{eq:checkpoint-admission}.
+Conflicting updates require restoration of
+the latest registered version before retrying.
+
+Thus, RMFR reconstructs only missing
+contributions while preserving authenticated
+aggregation progress.
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 6: Layer-III Reliability-Aware
+Failover}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+For an admitted failover request, the KRM
+selects an eligible replacement $F_i^{*}$
+and atomically updates
+\begin{equation}
+(g_i,Owner_i)
+\leftarrow
+(g_i+1,F_i^{*}).
+\label{eq:ownership-transition}
+\end{equation}
+
+The transition revokes previous-generation
+writer authorizations and fences subsequent
+stale checkpoint updates. Previously registered
+checkpoints remain valid reconstruction inputs.
+
+The KRM reconstructs the failover state
+directly from $\mathcal I_{rec}$:
+\begin{equation}
+\begin{aligned}
+FSM_i(t)=\big(
+&i,e,g_i,\mathcal M_{i,e},\\
+&\{Ref(CP_{i,e,k})\}_{k\in\mathcal K_{i,e}}
+\big).
+\end{aligned}
+\end{equation}
+
+It issues the recovery credential
+\begin{equation}
+\begin{aligned}
+RC_i&=(i,F_i^{*},e,g_i,v_i,
+Scope_i,t_{\exp}^{rec}),\\
+\sigma_i^{rec}
+&=\mathsf{Sign}_{sk_{\mathrm{KRM}}}
+\bigl(H(\mathtt{REC}\parallel RC_i)\bigr),
+\end{aligned}
+\end{equation}
+where $Scope_i$ specifies authorized slots
+and recovery operations.
+
+After verifying recipient attestation,
+credential validity, and current generation,
+the KRM provisions the historical domain key
+$k_i^{(v_i)}$ and required sensor-authentication
+keys through the recipient-bound confidential
+channel. The Paillier private key remains
+exclusively within the KRM.
+
+The replacement enclave restores registered
+checkpoints, and the KRM authenticates the
+updated routing assignment
+\begin{equation}
+\Gamma(S_j)\leftarrow F_i^{*},
+\qquad
+\forall S_j:\Gamma_D(S_j)=i.
+\end{equation}
+
+Sensors retransmit missing report envelopes
+and forward subsequent reports to $F_i^{*}$
+without changing the interrupted epoch's
+logical domain, report identifiers, or key
+version. The replacement executes Step~5
+using the post-fencing checkpoint state.
+
+Fresh domain keys are provisioned for
+subsequent epochs, while historical keys
+remain available only for authorized recovery
+periods. Expired recovery credentials and
+associated enclave key material are retired.
+
+Failover therefore requires no access to
+the failed node's local state, assuming
+availability of the KRM, durable storage,
+and an eligible replacement.
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\textbf{Step 7: Reliability Reinforcement and
+Recovery Output}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+At the final recovery deadline, or earlier
+upon full coverage, the KRM reconstructs
+the aggregate and coverage from the latest
+registered checkpoints:
+\begin{align}
+C_{\mathrm{agg},i}^{rec}
+&=
+\prod_{k=1}^{m^{*}}
+\widetilde C_{\mathrm{micro},k}
+\pmod{n_P^2},\\
+\mathcal R_{i,e}^{rec}
+&=
+\biguplus_{k=1}^{m^{*}}
+\widetilde{\mathcal R}_{i,e,k},
+\end{align}
+where absent checkpoints contribute the
+multiplicative identity and empty coverage.
+
+The resulting completeness and exact-success
+indicator are
+\begin{align}
+V_i^{rec}(t)
+&=
+\frac{|\mathcal R_{i,e}^{rec}|}
+{|\mathcal E_{i,e}|},\\
+Succ_i(t)
+&=
+\mathbf 1[
+\mathcal R_{i,e}^{rec}=\mathcal E_{i,e}].
+\end{align}
+
+For each physical node $F_j$ assigned a
+nonempty processing scope during epoch $e$,
+let $V_j^{exec}(t)\in[0,1]$ denote the
+fraction of its assigned report contributions
+successfully registered within that scope.
+The KRM derives
+\begin{equation}
+Y_j(t)=
+\begin{cases}
+0,&\text{observed node outage},\\
+\lambda_s\mathbf 1[V_j^{exec}(t)=1]
++\lambda_v V_j^{exec}(t),
+&\text{otherwise},
+\end{cases}
+\end{equation}
+where $\lambda_s+\lambda_v=1$ and
+$\lambda_s,\lambda_v\geq0$.
+
+The physical-node reliability is updated as
+\begin{equation}
+Rel_j(t+1)
+=
+\beta_r Rel_j(t)
++(1-\beta_r)Y_j(t),
+\end{equation}
+where $\beta_r\in[0,1)$.
+Nodes without assigned workloads or observed
+outages retain their previous reliability.
+
+This node-specific update prevents successful
+replacement execution from being attributed
+to the failed node.
+
+The recovery status is
+\begin{equation}
+RecStatus_i(t)=
+\begin{cases}
+\mathsf{Complete},&Succ_i(t)=1,\\
+\mathsf{Partial},&Succ_i(t)=0.
+\end{cases}
+\end{equation}
+
+Let $F_{\ell}=Owner_i$ denote the final
+authorized owner. RMFR generates
+\begin{equation}
+\begin{aligned}
+Rec_i(t)=\big(
+&i,e,g_i,Mode_i(t),RU_i(t),F_i^{*},\\
+&C_{\mathrm{agg},i}^{rec},
+\mathcal R_{i,e}^{rec},V_i^{rec}(t),\\
+&Rel_{\ell}(t+1),RecStatus_i(t)
+\big),
+\end{aligned}
+\end{equation}
+where $F_i^{*}=\bot$ if no candidate was assigned.
+
+
+
+
+
+\subsubsection*{\textbf{Phase V: Adaptive Feedback
+Learning and Threshold Optimization (AFLTO)}}
+
+AFLTO integrates coverage-aware aggregate commitment
+with constrained threshold adaptation based on
+authenticated recovery outcomes and historical
+performance.
+
+\textbf{Step 1: Coverage-Aware Final Aggregate Commitment}
+
+At epoch closure or the recovery deadline, the KRM
+verifies checkpoint authenticity, manifest consistency,
+coverage, and ownership, and atomically freezes the
+finalized epoch state in $\mathcal I_{rec}$:
+\begin{equation}
+C_i^{\mathrm{final}}=C_{\mathrm{agg},i}^{rec},
+\qquad
+\mathcal R_{i,e}^{final}=\mathcal R_{i,e}^{rec}.
+\end{equation}
+The latest registered aggregate is retained regardless
+of recovery success, preserving all durably included
+contributions.
+
+The KRM constructs the commitment
+\begin{equation}
+\begin{aligned}
+T_i(t)=\big(
+&i,e,g_i,Owner_i,h_{i,e},\\
+&C_i^{\mathrm{final}},
+\mathcal R_{i,e}^{final},V_i^{rec}(t),\\
+&Mode_i(t),Rel_i(t+1),RecStatus_i(t)
+\big)
+\end{aligned}
+\end{equation}
+and generates
+\begin{equation}
+\sigma_i(t)=
+\mathrm{Sign}_{sk_{\mathrm{KRM}}}
+\bigl(H(T_i(t))\bigr).
+\end{equation}
+The cloud accepts $(T_i(t),\sigma_i(t))$ after
+verifying its signature, finalized ownership
+generation, and epoch-level uniqueness.
+
+By additive homomorphism,
+\begin{equation}
+\mathrm{Dec}_{sk_P}(C_i^{\mathrm{final}})
+=
+\sum_{rid\in\mathcal R_{i,e}^{final}}
+d_{rid}
+\pmod{n_P}.
+\end{equation}
+Complete-sum correctness requires
+$\mathcal R_{i,e}^{final}=\mathcal E_{i,e}$.
+Otherwise, $RecStatus_i(t)=\mathsf{Partial}$.
+Exact-result services reject or defer partial
+aggregates, whereas completeness-tolerant services
+may accept them under explicit coverage policies.
+
+\textbf{Step 2: Performance Evaluation}
+
+AFLTO evaluates aggregation quality using
+post-recovery completeness and updated reliability:
+\begin{equation}
+Score_i(t)=
+\omega_1 V_i^{rec}(t)
++\omega_2 Rel_i(t+1),
+\end{equation}
+where $\omega_1+\omega_2=1$ and
+$\omega_1,\omega_2\in[0,1]$, ensuring
+$Score_i(t)\in[0,1]$.
+
+\textbf{Step 3: Historical Learning and Error Estimation}
+
+The KRM updates and combines historical and current
+performance observations:
+\begin{align}
+Hist_i(t+1)
+&=\gamma Hist_i(t)
++(1-\gamma)Score_i(t),\\
+Score_i^{*}(t)
+&=\alpha_h Hist_i(t+1)
++(1-\alpha_h)Score_i(t),
+\end{align}
+where $\gamma,\alpha_h\in(0,1)$ and $Hist_i(0)=1$.
+
+The target-centered control error is
+\begin{equation}
+\begin{aligned}
+e_i(t)
+={}&\kappa_1\bigl(\bar S-Score_i^{*}(t)\bigr)\\
+&+\kappa_2\bigl(RU_i(t)-\overline{RU}\bigr)\\
+&+\kappa_3\bigl(\overline{Rel}-Rel_i(t+1)\bigr),
+\end{aligned}
+\end{equation}
+where $\bar S,\overline{RU},\overline{Rel}\in[0,1]$
+denote the target quality, urgency, and reliability,
+respectively, with $\kappa_r\geq0$ and
+$\sum_{r=1}^{3}\kappa_r=1$.
+Positive errors promote earlier intervention,
+whereas negative errors permit threshold relaxation.
+
+\textbf{Step 4: Direction-Aware Threshold Optimization}
+
+Let
+\begin{equation}
+\boldsymbol{\tau}_i(t)
+=
+[\tau_v,\tau_r,\tau_1,\tau_2,\tau_3,\tau_f]^\top
+\end{equation}
+denote the adaptive threshold vector.
+To accommodate different threshold activation
+semantics, AFLTO defines
+\begin{equation}
+\mathbf D=\mathrm{diag}(1,-1,-1,-1,-1,1).
+\end{equation}
+
+Minor fluctuations are suppressed using a deadband:
+\begin{equation}
+\widetilde e_i(t)=
+\begin{cases}
+0,&|e_i(t)|\leq\epsilon,\\
+e_i(t),&\text{otherwise},
+\end{cases}
+\end{equation}
+where $\epsilon\geq0$.
+
+The direction-aware update is jointly projected
+onto a feasible threshold set:
+\begin{equation}
+\boldsymbol{\tau}_i(t+1)
+=
+\Pi_{\mathcal T}
+\left(
+\boldsymbol{\tau}_i(t)
++\mathbf D\boldsymbol{\mu}\widetilde e_i(t)
+\right),
+\label{eq:aflto-update}
+\end{equation}
+where $\boldsymbol{\mu}$ contains positive
+threshold-specific adaptation rates and
+\begin{equation}
+\begin{aligned}
+\mathcal T=\bigl\{\boldsymbol{\tau}:\
+&\underline{\tau}_x\leq\tau_x
+\leq\overline{\tau}_x,\ \forall x,\\
+&\tau_1+\delta_\tau\leq\tau_2,\\
+&\tau_2+\delta_\tau\leq\tau_3
+\bigr\}.
+\end{aligned}
+\end{equation}
+Here, $0\leq\underline{\tau}_x\leq
+\overline{\tau}_x\leq1$, $\underline{\tau}_v>0$,
+and $\delta_\tau>0$, with bounds configured
+such that $\mathcal T\neq\emptyset$.
+
+The Euclidean projection is defined as
+\begin{equation}
+\Pi_{\mathcal T}(\mathbf z)
+=
+\arg\min_{\boldsymbol{\tau}\in\mathcal T}
+\|\boldsymbol{\tau}-\mathbf z\|_2^2.
+\end{equation}
+
+This formulation increases completeness and
+reliability thresholds while decreasing risk
+and urgency thresholds under positive feedback
+errors, subject to operational bounds and
+escalation constraints.
+
+\textbf{Step 5: Closed-Loop Feedback Generation}
+
+The KRM persistently maintains the feedback state
+\begin{equation}
+\begin{aligned}
+FB_i(t)=\big(
+&i,e,Score_i(t),Hist_i(t+1),\\
+&e_i(t),Rel_i(t+1),
+\boldsymbol{\tau}_i(t+1)
+\big),
+\end{aligned}
+\end{equation}
+and applies the updated thresholds in the next
+aggregation epoch:
+\begin{equation}
+\begin{aligned}
+\mathbf{State}_i(t)
+&\rightarrow\mathbf{Pred}_i(t)
+\rightarrow Agg_i(t)\\
+&\rightarrow Rec_i(t)
+\rightarrow FB_i(t)
+\rightarrow\boldsymbol{\tau}_i(t+1).
+\end{aligned}
+\end{equation}
+
+By Theorem~\ref{thm:aflto}, joint projection
+preserves threshold feasibility, strict escalation
+ordering, and bounded adaptation increments.
+AFLTO thus provides constrained closed-loop
+adaptation independently of fog-node availability.
+\section{Security Analysis}
+\label{sec:security}
+
+\subsection{Security Assumptions and Fault Model}
+
+Let $\lambda$ denote the security parameter and
+$\mathsf{negl}(\lambda)$ a negligible function.
+We consider a probabilistic polynomial-time (PPT)
+adversary $\mathcal A$ controlling network
+communications, untrusted fog-host software,
+and externally stored aggregation state.
+The adversary may intercept, modify, replay,
+suppress, or reorder protocol messages.
+
+The analysis relies on the following assumptions.
+
+\begin{itemize}
+
+\item \textbf{A1 (Authenticated Encryption).}
+AES-GCM provides nonce-respecting IND-CPA
+confidentiality and INT-CTXT ciphertext integrity.
+
+\item \textbf{A2 (Homomorphic Encryption).}
+Paillier encryption is IND-CPA secure under
+the Decisional Composite Residuosity Assumption
+(DCRA).
+
+\item \textbf{A3 (Authentication).}
+Digital signatures are existentially unforgeable
+under chosen-message attacks (EUF-CMA), and
+$H$ is collision resistant. Protocol objects
+use unambiguous, domain-separated encoding.
+
+\item \textbf{A4 (Trusted Execution and Provisioning).}
+The KRM, authorized sensor reporting processes,
+and attested TEE execution are trusted.
+Remote attestation binds enclave identity,
+approved code, and secure-channel establishment.
+Challenge keys and protected enclave state
+remain inaccessible to $\mathcal A$, except
+for the explicitly permitted key exposures
+in Theorem~\ref{thm:key-isolation}.
+
+\item \textbf{A5 (Persistent Recovery State).}
+The KRM maintains an authenticated, durable
+recovery registry $\mathcal I_{rec}$ with
+atomic checkpoint-version and ownership-generation
+updates. Registered checkpoints remain retrievable
+independently of fog-node availability.
+
+\item \textbf{A6 (Recovery Availability).}
+Successful recovery requires available KRM
+services, durable checkpoint storage, an eligible
+replacement enclave when necessary, and access
+to missing sensor reports within their retention
+period and recovery deadline.
+
+\end{itemize}
+
+The fault model includes transient communication
+disruptions, localized micro-slot failures, and
+crash-stop fog-node failures at arbitrary times
+within an epoch. A crashed node may lose all
+local aggregation state and ciphertext buffers.
+Simultaneous failure of the KRM and durable
+checkpoint infrastructure is outside the
+availability guarantee.
+
+Let $\mathcal E_{i,e,k}$ denote the expected
+report identifiers of micro-slot $\delta_k$,
+and define the epoch manifest as
+\begin{equation}
+\mathcal E_{i,e}
+=
+\biguplus_{k=1}^{m^*}
+\mathcal E_{i,e,k},
+\end{equation}
+where $\biguplus$ denotes disjoint union.
+The authenticated coverage set
+$\mathcal R_{i,e,k}\subseteq\mathcal E_{i,e,k}$
+identifies the reports included in the latest
+registered checkpoint.
+
+The confidentiality analysis permits leakage
+of public identifiers, message lengths,
+report timing, aggregation coverage, operational
+metrics, and recovery decisions. Plaintext
+aggregate disclosure to authorized consumers
+is outside the confidentiality experiment.
+All arithmetic over Paillier plaintexts is
+performed modulo $n_P$; ordinary integer-sum
+correctness additionally requires no modular
+overflow.
+\subsection{End-to-End Data Confidentiality}
+
+\begin{definition}[Domain-Scoped Confidentiality]
+\label{def:conf}
+
+Let $\mathcal A$ be a PPT adversary controlling
+network communications, untrusted fog hosts,
+and adaptively compromised sensors.
+Let $\mathcal K_{\mathrm{exp}}$ denote the set
+of domain-key versions exposed through sensor
+compromise.
+
+After observing polynomially many executions,
+$\mathcal A$ selects a challenge domain $i^*$,
+key version $v^*$, and two equal-length readings
+$d_0,d_1$ inducing identical permitted leakage
+$\mathcal L$, subject to
+$(i^*,v^*)\notin\mathcal K_{\mathrm{exp}}$.
+
+The challenger samples $b\sample\{0,1\}$ and
+processes $d_b$ through sensor transmission,
+TEE transformation, aggregation, checkpointing,
+delegation, and recovery.
+Given the resulting protocol view,
+$\mathcal A$ outputs $b'$.
+
+Domain-scoped confidentiality holds if
+\begin{equation}
+\mathsf{Adv}_{\mathcal A}^{\mathsf{Conf}}(\lambda)
+=
+\left|\Pr[b'=b]-\frac12\right|
+\leq\mathsf{negl}(\lambda),
+\end{equation}
+provided that the challenge key remains unexposed
+throughout the experiment, $sk_P$ and protected
+enclave state remain confidential, and authorized
+plaintext outputs do not distinguish $d_0$
+from $d_1$.
+\end{definition}
+
+\noindent\textit{Compromise Scope.}
+Since sensors within a logical domain share an
+AES key, compromising one sensor exposes the
+confidentiality of reports encrypted under the
+corresponding key version. PLOSHA-RMFR provides
+inter-domain confidentiality isolation but not
+intra-domain compromise resistance.
+
+\begin{theorem}[End-to-End Data Confidentiality]
+\label{thm:conf}
+
+Under A1--A4 and Definition~\ref{def:conf},
+PLOSHA-RMFR preserves sensor-data confidentiality
+for unexposed domain-key versions with respect
+to permitted leakage $\mathcal L$.
+For suitable PPT reductions,
+\begin{equation}
+\begin{aligned}
+\mathsf{Adv}^{\mathsf{Conf}}_{\mathcal A}(\lambda)
+\leq {}&
+\mathsf{Adv}^{\mathsf{TEE}}_{\mathcal B_1}
++
+\mathsf{Adv}^{\mathsf{IND\mbox{-}CPA}}_
+{\mathsf{AES},\mathcal B_2}\\
+&+
+\mathsf{Adv}^{\mathsf{INT\mbox{-}CTXT}}_
+{\mathsf{AES},\mathcal B_3}\\
+&+
+q_P\mathsf{Adv}^{\mathsf{IND\mbox{-}CPA}}_
+{\mathsf{Pai},\mathcal B_4}
++
+\mathsf{negl}(\lambda),
+\end{aligned}
+\end{equation}
+where $q_P$ bounds the number of fresh
+challenge-dependent Paillier encryptions.
+\end{theorem}
+
+\begin{proof}
+Consider hybrid experiments $G_0,\ldots,G_3$,
+and let $p_j=\Pr[b'=b\mid G_j]$.
+
+\noindent\textbf{$G_0$:}
+The real experiment in Definition~\ref{def:conf}.
+The adversary may obtain exposed domain-key
+versions in $\mathcal K_{\mathrm{exp}}$, while
+the challenge key $(i^*,v^*)$ remains unexposed
+throughout the experiment.
+
+\noindent\textbf{$G_1$:}
+Replace protected enclave execution and
+attestation-bound key provisioning with ideal
+functionalities exposing only prescribed
+ciphertexts and permitted metadata.
+Under A4,
+\begin{equation}
+|p_0-p_1|
+\leq
+\mathsf{Adv}^{\mathsf{TEE}}_{\mathcal B_1}.
+\end{equation}
+
+\noindent\textbf{$G_2$:}
+Replace the challenge AES-GCM ciphertext with
+an encryption of an equal-length zero string
+under the same authenticated context and
+unique nonce. The ideal enclave associates
+the substituted ciphertext with the original
+logical reading, preserving protocol semantics.
+Retransmissions reuse the substituted ciphertext,
+while unauthorized ciphertext modifications
+are rejected.
+
+By nonce-respecting confidentiality and
+ciphertext integrity,
+\begin{equation}
+\begin{aligned}
+|p_1-p_2|
+\leq {}&
+\mathsf{Adv}^{\mathsf{IND\mbox{-}CPA}}_
+{\mathsf{AES},\mathcal B_2}\\
+&+
+\mathsf{Adv}^{\mathsf{INT\mbox{-}CTXT}}_
+{\mathsf{AES},\mathcal B_3}.
+\end{aligned}
+\end{equation}
+
+\noindent\textbf{$G_3$:}
+Sequentially replace each fresh Paillier
+encryption of the challenge reading with
+an encryption of zero. All dependent aggregates,
+checkpoints, and recovery commitments are
+consistently generated from the substituted
+ciphertexts.
+
+By a hybrid argument over at most $q_P$
+encryptions,
+\begin{equation}
+|p_2-p_3|
+\leq
+q_P\mathsf{Adv}^{\mathsf{IND\mbox{-}CPA}}_
+{\mathsf{Pai},\mathcal B_4}.
+\end{equation}
+
+In $G_3$, the adversarial view is independent
+of $b$ because challenge-dependent ciphertexts
+have been replaced, permitted leakage is
+identical, and distinguishing plaintext outputs
+are excluded. Hence, $p_3=1/2$.
+
+Applying the triangle inequality,
+\begin{equation}
+\mathsf{Adv}^{\mathsf{Conf}}_{\mathcal A}(\lambda)
+=
+\left|p_0-\frac12\right|
+\leq
+\sum_{j=0}^{2}|p_j-p_{j+1}|
++\mathsf{negl}(\lambda),
+\end{equation}
+where the negligible term accounts for
+authentication failures under A3.
+Since $q_P$ is polynomial in $\lambda$,
+the resulting advantage is negligible.
+\end{proof}
+
+\subsection{Compartmentalized Key Exposure}
+
+\begin{theorem}[Compartmentalized Key Exposure]
+\label{thm:key-isolation}
+
+Under A1--A4, let $k_i^{(v)}$ denote an
+independently generated AES-GCM key for logical
+fog domain $i$ and key version $v$, and let
+$\mathcal K_{\mathrm{exp}}$ denote the exposed
+domain-version pairs.
+
+For any challenge pair
+$(j,u)\notin\mathcal K_{\mathrm{exp}}$
+that remains unexposed throughout the experiment
+in Definition~\ref{def:conf}, the advantage of
+distinguishing its AES-GCM challenge ciphertext
+satisfies
+\begin{equation}
+\begin{aligned}
+\mathsf{Adv}^{\mathsf{Comp}}_{\mathcal A}(j,u)
+\leq {}&
+\mathsf{Adv}^{\mathsf{IND\mbox{-}CPA}}_
+{\mathsf{AES},\mathcal B_1}\\
+&+
+\mathsf{Adv}^{\mathsf{INT\mbox{-}CTXT}}_
+{\mathsf{AES},\mathcal B_2}
++\mathsf{negl}(\lambda).
+\end{aligned}
+\end{equation}
+
+Thus, exposure of domain-version keys does not
+compromise independently protected keys except
+with negligible advantage.
+\end{theorem}
+
+\begin{proof}
+By Phase I, domain-version keys are generated
+independently. A reduction embeds its AES
+challenge key as $k_j^{(u)}$ and independently
+generates all other keys, thereby simulating
+permitted adaptive key-exposure queries without
+revealing the challenge key.
+
+Under protected enclave execution and key
+provisioning, distinguishing the challenge
+ciphertext contradicts nonce-respecting
+IND-CPA security, while accepting unauthorized
+ciphertext modifications under the challenge
+key contradicts INT-CTXT security.
+
+Delegation and failover provision historical
+keys exclusively to authorized enclaves through
+attestation-bound channels. These operations
+change the physical execution location without
+altering the logical cryptographic domain.
+End-to-end confidentiality of the corresponding
+protocol view follows from
+Theorem~\ref{thm:conf}.
+
+Therefore, compromise of other domain-version
+keys yields at most negligible advantage
+against the protected challenge pair.
+\end{proof}
+
+\noindent\textit{Compromise Scope.}
+Compromising a sensor exposes its shared
+domain-key version and the confidentiality
+of reports encrypted under that key.
+The guarantee therefore provides inter-domain
+and independently keyed version isolation,
+rather than intra-domain compromise resistance
+or forward secrecy for exposed keys.
+
+
+\subsection{Aggregation Correctness and Commitment Integrity}
+
+\begin{theorem}[Coverage-Aware Aggregation Correctness
+and Commitment Integrity]
+\label{thm:agg-correctness}
+
+Under A1--A5, every accepted micro-slot
+checkpoint satisfies, except with negligible
+probability,
+\begin{equation}
+\mathsf{Dec}_{sk_P}(C_{\mathrm{micro},k})
+=
+\sum_{rid\in\mathcal R_{i,e,k}}
+d_{rid}
+\pmod{n_P},
+\label{eq:checkpoint-invariant}
+\end{equation}
+where $d_{rid}$ denotes the authenticated
+reading admitted for report $rid$.
+
+Let
+\begin{equation}
+\mathcal R_{i,e}^{\mathrm{final}}
+=
+\biguplus_{k=1}^{m^*}
+\mathcal R_{i,e,k}^{\mathrm{final}}.
+\end{equation}
+
+Every accepted final commitment satisfies
+\begin{equation}
+\mathsf{Dec}_{sk_P}(C_i^{\mathrm{final}})
+=
+\sum_{rid\in\mathcal R_{i,e}^{\mathrm{final}}}
+d_{rid}
+\pmod{n_P}.
+\label{eq:agg-correctness}
+\end{equation}
+
+For bounded nonnegative integer readings
+$0\leq d_{rid}\leq d_{\max}$, the condition
+\begin{equation}
+|\mathcal E_{i,e}|d_{\max}<n_P
+\label{eq:overflow-bound}
+\end{equation}
+ensures integer-sum correctness without
+modular overflow. Complete-sum correctness
+is guaranteed when
+$\mathcal R_{i,e}^{\mathrm{final}}
+=\mathcal E_{i,e}$.
+
+Furthermore, the probability of accepting
+an unauthorized modification of a registered
+checkpoint or finalized commitment is negligible.
+\end{theorem}
+
+\begin{proof}
+We establish Eq.~\eqref{eq:checkpoint-invariant}
+by induction over accepted checkpoint updates.
+
+\textit{Base case:}
+An empty micro-slot has
+$C_{\mathrm{micro},k}=1$ and
+$\mathcal R_{i,e,k}=\emptyset$.
+Since $\mathsf{Dec}_{sk_P}(1)=0$,
+the invariant holds.
+
+\textit{Inductive step:}
+Assume the invariant holds for the latest
+registered checkpoint. The authorized enclave
+admits a report only after verifying its
+authenticity, context, and membership:
+\begin{equation}
+rid\in\mathcal E_{i,e,k}
+\setminus\mathcal R_{i,e,k}.
+\end{equation}
+
+The enclave computes
+$C_{rid}=\mathsf{Enc}_{pk_P}(d_{rid})$
+and updates
+\begin{equation}
+\begin{aligned}
+C'_{\mathrm{micro},k}
+&=
+C_{\mathrm{micro},k}C_{rid}
+\bmod n_P^2,\\
+\mathcal R'_{i,e,k}
+&=
+\mathcal R_{i,e,k}\cup\{rid\}.
+\end{aligned}
+\end{equation}
+
+By additive homomorphism,
+\begin{equation}
+\begin{aligned}
+\mathsf{Dec}_{sk_P}(C'_{\mathrm{micro},k})
+&=
+\mathsf{Dec}_{sk_P}(C_{\mathrm{micro},k})
++d_{rid}\\
+&=
+\sum_{r\in\mathcal R'_{i,e,k}}
+d_r\pmod{n_P}.
+\end{aligned}
+\end{equation}
+
+Each update extends the latest registered
+checkpoint. Atomic generation- and
+version-conditioned registration binds the
+updated ciphertext and coverage together,
+preventing duplicate inclusion and conflicting
+state transitions. The invariant consequently
+holds for every accepted checkpoint version,
+including batched updates.
+
+Since manifest-defined report sets are disjoint,
+the final aggregate satisfies
+\begin{equation}
+\begin{aligned}
+\mathsf{Dec}_{sk_P}(C_i^{\mathrm{final}})
+&=
+\mathsf{Dec}_{sk_P}
+\left(
+\prod_{k=1}^{m^*}
+C_{\mathrm{micro},k}^{\mathrm{final}}
+\bmod n_P^2
+\right)\\
+&=
+\sum_{rid\in\mathcal R_{i,e}^{\mathrm{final}}}
+d_{rid}\pmod{n_P},
+\end{aligned}
+\end{equation}
+where unregistered slots contribute the
+multiplicative identity and empty coverage.
+
+Moreover,
+\begin{equation}
+0\leq
+\sum_{rid\in\mathcal R_{i,e}^{\mathrm{final}}}
+d_{rid}
+\leq|\mathcal E_{i,e}|d_{\max}<n_P.
+\end{equation}
+Thus, modular reduction preserves the integer
+sum. Full coverage yields the complete epoch
+sum; otherwise, the result represents only
+authenticated included contributions.
+
+For commitment integrity, checkpoint signatures
+bind ciphertexts, coverage, manifest digests,
+ownership generations, and versions. The
+KRM-signed package $T_i(t)$ additionally binds
+the finalized aggregate and completion status.
+
+Under trusted execution and atomic registry
+validation, accepting an unauthorized
+modification of these authenticated objects
+requires a signature forgery or hash collision.
+Consequently,
+\begin{equation}
+\begin{aligned}
+\Pr[\mathsf{Bad}_{\mathrm{int}}]
+\leq {}&
+\mathsf{Adv}^{\mathsf{EUF\mbox{-}CMA}}_
+{\mathsf{Sig},\mathcal B_1}
++
+\mathsf{Adv}^{\mathsf{CR}}_{H,\mathcal B_2}\\
+&+\mathsf{negl}(\lambda).
+\end{aligned}
+\end{equation}
+
+Under A1--A5, this probability is negligible.
+The result establishes arithmetic correctness
+and integrity of committed contributions,
+independently of whether complete coverage
+is achieved.
+\end{proof}
+
+\noindent\textit{Guarantee Scope.}
+Aggregation correctness concerns authenticated
+admitted readings, not their physical
+truthfulness. Compromised sensors may submit
+false readings, while unavailable reports
+may prevent complete-sum reconstruction.
+
+\subsection{Secure Delegation and Failover Authorization}
+
+\begin{theorem}[Context-Bound Recovery Authorization]
+\label{thm:delegation}
+
+Under A3--A5, an adversary cannot cause
+unauthorized key provisioning or recovery-state
+updates for a protected domain-version context
+except with negligible probability.
+\end{theorem}
+
+\begin{proof}
+For an authorized recipient $F_i^*$, the KRM
+issues a credential binding the recovery context
+\begin{equation}
+\chi=
+(i,F_i^*,e,g_i,v_i,
+\mathsf{Scope},t_{\mathrm{exp}}),
+\end{equation}
+where $\mathsf{Scope}$ specifies the permitted
+micro-slots and recovery operations. The credential
+is generated as
+\begin{equation}
+Cred_{\chi}
+=
+\mathsf{Sign}_{sk_{\mathrm{KRM}}}
+\bigl(H(\mathtt{REC}\parallel\chi)\bigr).
+\end{equation}
+
+Authorization requires
+\begin{equation}
+\begin{aligned}
+\mathsf{Valid}_{\mathrm{rec}}(\chi)
+={}&
+\mathsf{Verify}_{pk_{\mathrm{KRM}}}
+\bigl(H(\mathtt{REC}\parallel\chi),Cred_{\chi}\bigr)\\
+&\land\mathsf{Attest}(F_i^*)\\
+&\land\mathsf{ChannelBind}(F_i^*)\\
+&\land(g_i=g_i^{\mathrm{cur}})\\
+&\land(t<t_{\mathrm{exp}})\\
+&\land\mathsf{ScopeValid}(\chi),
+\end{aligned}
+\end{equation}
+where $\mathsf{ScopeValid}$ verifies the current
+epoch, manifest-bound key version, recipient
+authorization, and requested operation against
+$\mathcal I_{rec}$.
+
+The historical key $k_i^{(v_i)}$ is provisioned
+only through the recipient-bound attested channel.
+The trusted enclave enforces the authorized scope,
+while the KRM independently validates writer
+authorization and ownership generation before
+registering recovery-state updates.
+
+Consequently, a copied credential cannot authorize
+another enclave, and an expired or superseded
+credential cannot authorize new state transitions.
+
+Let $\mathsf{Bad}_{\mathrm{auth}}$ denote unauthorized
+key provisioning or acceptance of an unauthorized
+recovery-state update. Under trusted execution and
+registry enforcement, such an event requires
+credential forgery, context substitution, or
+attestation-bound channel compromise. Hence,
+\begin{equation}
+\begin{aligned}
+\Pr[\mathsf{Bad}_{\mathrm{auth}}]
+\leq {}&
+\mathsf{Adv}^{\mathsf{EUF\mbox{-}CMA}}_
+{\mathsf{Sig},\mathcal B_1}\\
+&+
+\mathsf{Adv}^{\mathsf{CR}}_{H,\mathcal B_2}
++
+\mathsf{Adv}^{\mathsf{AttCh}}_{\mathcal B_3}.
+\end{aligned}
+\end{equation}
+
+Under A3--A5, the resulting probability is
+negligible. Recovery authorization therefore
+remains bound to the recipient, logical domain,
+epoch, ownership generation, key version,
+and operational scope.
+\end{proof}
+
+
+\subsection{Replay Resistance and State Continuity}
+
+\begin{theorem}[Replay Resistance and State Continuity]
+\label{thm:replay}
+
+Under A1 and A3--A5, PLOSHA-RMFR prevents
+duplicate report inclusion, checkpoint rollback,
+stale-owner updates, and conflicting final
+commitments across delegation and failover,
+except with negligible probability.
+\end{theorem}
+
+\begin{proof}
+We establish the following acceptance invariants.
+
+\textit{Report uniqueness:}
+An authenticated report is admitted only if
+\begin{equation}
+rid\in
+\mathcal E_{i,e,k}
+\setminus\mathcal R_{i,e,k},
+\end{equation}
+where $\mathcal R_{i,e,k}$ includes both restored
+checkpoint coverage and newly admitted reports.
+After durable registration, the identifier
+remains in persistent coverage. Retransmitting
+an included report therefore cannot increase
+its contribution to the accepted aggregate.
+
+\textit{Checkpoint continuity:}
+Let $s_{i,e,k}^{\mathrm{cur}}$ denote the latest
+registered checkpoint version. A successor
+checkpoint must extend the current registered
+state and satisfy
+\begin{equation}
+\begin{aligned}
+s'_{i,e,k}
+&=s_{i,e,k}^{\mathrm{cur}}+1,\\
+\mathcal R'_{i,e,k}
+&\supseteq\mathcal R_{i,e,k}.
+\end{aligned}
+\end{equation}
+
+The trusted enclave preserves the aggregation
+invariant in Eq.~\eqref{eq:checkpoint-invariant}.
+Atomic compare-and-set registration against the
+expected predecessor version and ownership
+generation prevents conflicting successors
+and checkpoint rollback.
+
+\textit{Ownership continuity:}
+Upon failover, the KRM atomically advances
+the ownership generation:
+\begin{equation}
+g_i^{\mathrm{cur}}
+\leftarrow g_i^{\mathrm{cur}}+1.
+\end{equation}
+
+Every subsequent state update must satisfy
+\begin{equation}
+g_i=g_i^{\mathrm{cur}}
+\land
+\mathsf{WriterValid}(i,e,k,g_i),
+\end{equation}
+where $\mathsf{WriterValid}$ verifies the submitting
+enclave against the current slot-writer
+authorization.
+
+Previously registered checkpoints remain valid
+recovery inputs, but superseded owners cannot
+register new state transitions. Repeated activation
+of an existing delegation credential is idempotent
+and cannot restore revoked authorization.
+
+\textit{Finalization uniqueness:}
+The KRM atomically freezes the latest registered
+checkpoint state before final commitment.
+At most one finalized state is accepted for each
+logical domain--epoch pair $(i,e)$:
+\begin{equation}
+|\mathcal F_{i,e}|\leq1,
+\end{equation}
+where $\mathcal F_{i,e}$ denotes the set of
+accepted finalized states. Repeated submissions
+of the same commitment are idempotent, while
+conflicting commitments and post-finalization
+updates are rejected.
+
+Let $\mathsf{Bad}_{\mathrm{replay}}$ denote a
+violation of any of these invariants.
+Under trusted execution and atomic registry
+enforcement, such a violation requires breaking
+authenticated context or state binding. Hence,
+\begin{equation}
+\begin{aligned}
+\Pr[\mathsf{Bad}_{\mathrm{replay}}]
+\leq {}&
+\mathsf{Adv}^{\mathsf{EUF\mbox{-}CMA}}_
+{\mathsf{Sig},\mathcal B_1}\\
+&+
+\mathsf{Adv}^{\mathsf{CR}}_{H,\mathcal B_2}
++\mathsf{negl}(\lambda).
+\end{aligned}
+\end{equation}
+
+Under A1 and A3--A5, this probability is
+negligible. Thus, authenticated report coverage,
+checkpoint versions, and ownership generations
+remain monotonic across recovery transitions.
+\end{proof}
+\subsection{Selective Recovery Correctness and
+Reconstruction Exposure}
+
+\begin{theorem}[Selective Recovery Correctness and
+Reconstruction Exposure]
+\label{thm:recovery}
+
+Under A1--A6, consider a crash-stop failure
+at time $t_f$ that renders all node-local
+state inaccessible, while the KRM and durable
+checkpoint storage remain available.
+
+Let $\mathcal R_{i,e,k}^{\mathrm{cp}}$
+denote the preserved coverage of the latest
+registered checkpoint for micro-slot $\delta_k$,
+and $\mathcal B_{i,e,k}$ the set of additional
+authenticated reports successfully incorporated
+during recovery and subsequent collection.
+
+The recovered aggregate satisfies, except
+with negligible probability,
+\begin{equation}
+\mathsf{Dec}_{sk_P}(C_{\mathrm{agg},i}^{\mathrm{rec}})
+=
+\sum_{rid\in\mathcal R_{i,e}^{\mathrm{rec}}}
+d_{rid}
+\pmod{n_P},
+\label{eq:recovery-correctness}
+\end{equation}
+where
+\begin{equation}
+\mathcal R_{i,e}^{\mathrm{rec}}
+=
+\biguplus_{k=1}^{m^*}
+\left(
+\mathcal R_{i,e,k}^{\mathrm{cp}}
+\uplus\mathcal B_{i,e,k}
+\right).
+\end{equation}
+
+If $\mathcal R_{i,e}^{\mathrm{rec}}
+=\mathcal E_{i,e}$, the recovered plaintext
+equals the complete failure-free epoch sum
+modulo $n_P$.
+
+Let $\mathcal E_{i,e}^{\mathrm{due}}(t_f)$
+denote reports scheduled by failure time $t_f$,
+and $\mathcal R_{i,e}^{\mathrm{cp}}(t_f)$
+the coverage durably registered by that time.
+Define the uncheckpointed due-report set as
+\begin{equation}
+\mathcal M_{i,e}(t_f)
+=
+\mathcal E_{i,e}^{\mathrm{due}}(t_f)
+\setminus
+\mathcal R_{i,e}^{\mathrm{cp}}(t_f).
+\end{equation}
+
+For $|\mathcal E_{i,e}|>0$, the epoch-normalized
+reconstruction exposure satisfies
+\begin{equation}
+\begin{aligned}
+L_{\mathrm{agg}}^{\mathrm{rep}}(t_f)
+&=
+\frac{|\mathcal M_{i,e}(t_f)|}
+{|\mathcal E_{i,e}|}\\
+&\leq
+\frac{
+\sum_{k\in\mathcal K_{i,e}^{\mathrm{aff}}}
+|\mathcal E_{i,e,k}|
+}{
+|\mathcal E_{i,e}|
+},
+\end{aligned}
+\label{eq:general-loss-bound}
+\end{equation}
+where $\mathcal K_{i,e}^{\mathrm{aff}}$
+contains all micro-slots with uncheckpointed
+due reports.
+
+If $a=|\mathcal K_{i,e}^{\mathrm{aff}}|$
+micro-slots are affected and expected report
+counts are equal across micro-slots, then
+\begin{equation}
+L_{\mathrm{agg}}^{\mathrm{rep}}(t_f)
+\leq\frac{a}{m^*}.
+\label{eq:loss-bound}
+\end{equation}
+The single-slot bound $1/m^*$ follows when $a=1$.
+\end{theorem}
+
+\begin{proof}
+\textit{Recovery correctness.}
+For each micro-slot, RMFR restores the latest
+registered checkpoint independently of the
+failed fog node. Additional contributions
+are admitted only if
+\begin{equation}
+\mathcal B_{i,e,k}
+\subseteq
+\mathcal E_{i,e,k}
+\setminus\mathcal R_{i,e,k}^{\mathrm{cp}}.
+\end{equation}
+
+Consequently,
+$\mathcal B_{i,e,k}\cap
+\mathcal R_{i,e,k}^{\mathrm{cp}}=\emptyset$.
+The recovered micro-slot aggregate is
+\begin{equation}
+C_{\mathrm{micro},k}^{\mathrm{rec}}
+=
+C_{\mathrm{micro},k}^{\mathrm{cp}}
+\prod_{rid\in\mathcal B_{i,e,k}}
+C_{rid}
+\bmod n_P^2,
+\end{equation}
+where $C_{\mathrm{micro},k}^{\mathrm{cp}}=1$
+and $\mathcal R_{i,e,k}^{\mathrm{cp}}=\emptyset$
+if no registered checkpoint exists.
+
+By additive homomorphism,
+\begin{equation}
+\begin{aligned}
+&\mathsf{Dec}_{sk_P}
+(C_{\mathrm{micro},k}^{\mathrm{rec}})\\
+&=
+\mathsf{Dec}_{sk_P}
+(C_{\mathrm{micro},k}^{\mathrm{cp}})
++
+\sum_{rid\in\mathcal B_{i,e,k}}d_{rid}\\
+&=
+\sum_{rid\in
+\mathcal R_{i,e,k}^{\mathrm{cp}}
+\uplus\mathcal B_{i,e,k}}
+d_{rid}\pmod{n_P}.
+\end{aligned}
+\end{equation}
+
+By Theorems~\ref{thm:agg-correctness}
+and~\ref{thm:replay}, authenticated checkpoint
+updates preserve this invariant without
+duplicate inclusion or stale-owner transitions.
+
+Since manifest-defined micro-slot report sets
+are disjoint, aggregating their latest accepted
+states yields
+\begin{equation}
+\begin{aligned}
+&\mathsf{Dec}_{sk_P}
+(C_{\mathrm{agg},i}^{\mathrm{rec}})\\
+&=
+\sum_{k=1}^{m^*}
+\mathsf{Dec}_{sk_P}
+(C_{\mathrm{micro},k}^{\mathrm{rec}})\\
+&=
+\sum_{rid\in\mathcal R_{i,e}^{\mathrm{rec}}}
+d_{rid}\pmod{n_P},
+\end{aligned}
+\end{equation}
+establishing Eq.~\eqref{eq:recovery-correctness}.
+
+Let $C_{\mathrm{agg},i}^{\mathrm{ideal}}$
+denote a failure-free aggregate of the same
+expected readings. If
+$\mathcal R_{i,e}^{\mathrm{rec}}
+=\mathcal E_{i,e}$, then
+\begin{equation}
+\begin{aligned}
+&\mathsf{Dec}_{sk_P}
+(C_{\mathrm{agg},i}^{\mathrm{rec}})\\
+&\equiv
+\sum_{rid\in\mathcal E_{i,e}}d_{rid}\\
+&\equiv
+\mathsf{Dec}_{sk_P}
+(C_{\mathrm{agg},i}^{\mathrm{ideal}})
+\pmod{n_P}.
+\end{aligned}
+\end{equation}
+
+Under Eq.~\eqref{eq:overflow-bound},
+this equivalence also holds over the integers.
+Since Paillier encryption is randomized,
+recovery correctness requires plaintext
+equivalence rather than ciphertext equality.
+
+\textit{Reconstruction exposure.}
+By durable checkpoint preservation, reports
+registered before $t_f$ need not undergo
+report-level reconstruction. Every missing
+due report belongs to exactly one affected
+micro-slot. Therefore,
+\begin{equation}
+\mathcal M_{i,e}(t_f)
+\subseteq
+\biguplus_{k\in\mathcal K_{i,e}^{\mathrm{aff}}}
+\mathcal E_{i,e,k}.
+\end{equation}
+
+Taking cardinalities gives
+\begin{equation}
+|\mathcal M_{i,e}(t_f)|
+\leq
+\sum_{k\in\mathcal K_{i,e}^{\mathrm{aff}}}
+|\mathcal E_{i,e,k}|.
+\end{equation}
+
+Normalizing by the expected epoch workload
+establishes Eq.~\eqref{eq:general-loss-bound}.
+For equal report counts,
+$|\mathcal E_{i,e,k}|=|\mathcal E_{i,e}|/m^*$,
+and hence
+\begin{equation}
+L_{\mathrm{agg}}^{\mathrm{rep}}(t_f)
+\leq
+\frac{a|\mathcal E_{i,e}|/m^*}
+{|\mathcal E_{i,e}|}
+=
+\frac{a}{m^*}.
+\end{equation}
+
+The exposure bound thus follows from durable
+checkpoint coverage and affected report sets,
+rather than temporal partitioning alone.
+\end{proof}
+
+\noindent\textit{Guarantee Scope.}
+The exposure bound characterizes due reports
+requiring reconstruction, not permanent data
+loss or recovery-success probability.
+Complete recovery additionally requires
+availability of missing reports, an authorized
+replacement enclave, and sufficient recovery
+time. Otherwise, RMFR preserves arithmetic
+correctness over the recovered coverage and
+explicitly commits a partial result.
+\subsection{Durable-State Preservation and
+Conditional Availability}
+
+\begin{theorem}[Durable-State Preservation and
+Conditional Availability]
+\label{thm:availability}
+
+Under A3--A6 and the crash-stop fault model, let
+\begin{equation}
+\begin{aligned}
+N_{\mathrm{due}}(t_f)
+&=|\mathcal E_{i,e}^{\mathrm{due}}(t_f)|,\\
+N_{\mathrm{cp}}(t_f)
+&=|\mathcal R_{i,e}^{\mathrm{cp}}(t_f)
+\cap\mathcal E_{i,e}^{\mathrm{due}}(t_f)|.
+\end{aligned}
+\end{equation}
+
+The number of due contributions requiring
+report-level reconstruction is
+\begin{equation}
+N_{\mathrm{rec}}(t_f)
+=
+N_{\mathrm{due}}(t_f)-N_{\mathrm{cp}}(t_f).
+\label{eq:reconstruction-cost}
+\end{equation}
+
+For a baseline preserving $N_{\mathrm{cp}}^{B}(t_f)$
+reusable aggregation contributions under identical
+workloads and failure conditions,
+\begin{equation}
+N_{\mathrm{rec}}^{B}-N_{\mathrm{rec}}
+=
+N_{\mathrm{cp}}-N_{\mathrm{cp}}^{B}.
+\label{eq:relative-reconstruction}
+\end{equation}
+Thus, RMFR reduces report-level reconstruction
+when $N_{\mathrm{cp}}>N_{\mathrm{cp}}^{B}$.
+Complete-result availability remains conditional
+on full coverage and timely finalization.
+\end{theorem}
+
+\begin{proof}
+By A5, the KRM restores registered checkpoints
+independently of the failed node and provisions
+historical keys according to
+Theorem~\ref{thm:delegation}.
+
+From Theorem~\ref{thm:recovery},
+\begin{equation}
+\begin{aligned}
+N_{\mathrm{rec}}(t_f)
+&=
+|\mathcal E_{i,e}^{\mathrm{due}}(t_f)
+\setminus\mathcal R_{i,e}^{\mathrm{cp}}(t_f)|\\
+&=N_{\mathrm{due}}(t_f)-N_{\mathrm{cp}}(t_f).
+\end{aligned}
+\end{equation}
+
+Applying identical accounting to the baseline
+establishes Eq.~\eqref{eq:relative-reconstruction}.
+For $N_{\mathrm{cp}}^{B}=0$ and
+$N_{\mathrm{due}}>0$, the fractional saving is
+\begin{equation}
+G_{\mathrm{rec}}(t_f)
+=
+\frac{N_{\mathrm{cp}}(t_f)}
+{N_{\mathrm{due}}(t_f)}.
+\end{equation}
+
+By Theorem~\ref{thm:agg-correctness}, full
+coverage yields the complete epoch sum;
+otherwise, a successfully finalized partial
+aggregate remains correct over its authenticated
+coverage.
+\end{proof}
+
+\noindent\textit{Availability Implication.}
+Let $\mathsf{Commit}_{i,e}$ denote timely
+acceptance of the final commitment. Define
+\begin{align}
+A_{\mathrm{complete}}
+&=
+\Pr[\mathsf{Commit}_{i,e}\land
+\mathcal R_{i,e}^{\mathrm{final}}=\mathcal E_{i,e}],\\
+A_{\mathrm{service}}
+&=
+\Pr[\mathsf{Commit}_{i,e}\land
+\mathsf{PolicyAccept}(T_i)].
+\end{align}
+
+If all timely complete results satisfy the
+service policy, then
+$A_{\mathrm{complete}}\leq A_{\mathrm{service}}$.
+Comparative availability depends on checkpoint
+overhead, surviving state, report availability,
+replacement capacity, and recovery deadlines.
+No unconditional superiority over baselines
+is implied.
+
+
+\subsection{AFLTO Feasibility and Bounded Adaptation}
+
+\begin{theorem}[Feasibility and Bounded Adaptation]
+\label{thm:aflto}
+
+Let $\mathcal T$ be the nonempty closed convex
+feasible set defined in Phase V, satisfying
+\begin{equation}
+\begin{aligned}
+\underline{\tau}_x
+&\leq\tau_x\leq\overline{\tau}_x,\quad\forall x,\\
+\tau_1+\delta_\tau&\leq\tau_2,\\
+\tau_2+\delta_\tau&\leq\tau_3,
+\end{aligned}
+\end{equation}
+where $\delta_\tau>0$ and
+$0\leq\underline{\tau}_x\leq
+\overline{\tau}_x\leq1$.
+
+Consider the direction-aware update in
+Eq.~\eqref{eq:aflto-update}:
+\begin{equation}
+\boldsymbol{\tau}_i(t+1)
+=
+\Pi_{\mathcal T}
+\left(
+\boldsymbol{\tau}_i(t)
++\mathbf D\boldsymbol{\mu}\widetilde e_i(t)
+\right),
+\end{equation}
+where $\mathbf D=\mathsf{diag}(1,-1,-1,-1,-1,1)$
+and $\boldsymbol{\mu}\in\mathbb R_{>0}^{6}$.
+
+If $\boldsymbol{\tau}_i(0)\in\mathcal T$
+and $|e_i(t)|\leq1$, then
+\begin{equation}
+\boldsymbol{\tau}_i(t)\in\mathcal T,
+\qquad\forall t\geq0,
+\end{equation}
+and
+\begin{equation}
+\begin{aligned}
+\|\boldsymbol{\tau}_i(t+1)
+-\boldsymbol{\tau}_i(t)\|_2
+&\leq
+|\widetilde e_i(t)|\|\boldsymbol{\mu}\|_2\\
+&\leq\|\boldsymbol{\mu}\|_2.
+\end{aligned}
+\label{eq:update-bound}
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Since $\mathcal T$ is nonempty, closed, and
+convex, Euclidean projection is well-defined
+and nonexpansive. Feasibility follows by
+induction from $\boldsymbol{\tau}_i(0)\in\mathcal T$.
+
+Using
+$\Pi_{\mathcal T}(\boldsymbol{\tau}_i(t))
+=\boldsymbol{\tau}_i(t)$, we obtain
+\begin{equation}
+\begin{aligned}
+&\|\boldsymbol{\tau}_i(t+1)
+-\boldsymbol{\tau}_i(t)\|_2\\
+&\leq
+\|\mathbf D\boldsymbol{\mu}
+\widetilde e_i(t)\|_2\\
+&=
+|\widetilde e_i(t)|\|\boldsymbol{\mu}\|_2\\
+&\leq\|\boldsymbol{\mu}\|_2,
+\end{aligned}
+\end{equation}
+since $\mathbf D^\top\mathbf D=\mathbf I$
+and $|\widetilde e_i(t)|\leq|e_i(t)|\leq1$.
+
+When $|e_i(t)|\leq\epsilon$, the deadband
+gives $\widetilde e_i(t)=0$, yielding
+$\boldsymbol{\tau}_i(t+1)=\boldsymbol{\tau}_i(t)$.
+Feasibility additionally preserves
+$\tau_1(t)<\tau_2(t)<\tau_3(t)$.
+
+Thus, AFLTO maintains feasible thresholds,
+bounded adaptation increments, and consistent
+recovery-escalation ordering.
+\end{proof}
+
+\noindent\textit{Limitation.}
+These properties establish constrained adaptation,
+not asymptotic convergence or closed-loop stability.
+Persistent or alternating errors may still cause
+threshold saturation or oscillation.
+
+\section{Evaluation}
+
+\subsection{Computation Cost Analysis}
+\label{subsec:computation-cost}
+
+This subsection analyzes the computation cost of PLOSHA-RMFR and compares it with representative schemes. 
+Let $N_s$ denote the number of sensor reports per aggregation epoch, $m^{*}$ the adaptive number of aggregation micro-slots, and $|D_i^{miss}|$ the number of incomplete micro-slots requiring recovery. Furthermore, let $T_{AES}$, $T_{PEnc}$, $T_{PAdd}$, $T_{PDec}$, $T_{TEE}$, $T_{pred}$, and $T_{sch}$ denote the costs of AES-GCM encryption/decryption, Paillier encryption, homomorphic aggregation, Paillier decryption, TEE-assisted ciphertext transformation, workload prediction, and scheduling/recovery decisions, respectively. The overall computation-cost comparison is summarized in Table~\ref{tab:comp-cost}.
+
+
+
+\begin{table*}[t]
+\centering
+\caption{Computation Cost Comparison}
+\label{tab:comp-cost}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.2}
+
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Scheme}
+&
+\textbf{Prediction/Learning}
+&
+\textbf{Scheduling}
+&
+\textbf{Aggregation}
+&
+\textbf{Recovery}
+\\
+\midrule
+
+Ref.~\cite{ref22}
+&
+$T_{DQN}+T_{FedAgg}$
+&
+$N_sT_{KM}$
+&
+--
+&
+--
+\\
+
+Ref.~\cite{ref24}
+&
+--
+&
+--
+&
+$N_s(T_{PEnc}+T_{Sig}+T_{BVer}+T_{PAdd})$
+&
+$T_{\mathrm{rob}}$
+\\
+
+Ref.~\cite{ref37}
+&
+$T_{fluc}$
+&
+$O(J^2+(J+N_{in})MN_M)$
+&
+--
+&
+$O((J+N_{in})MN_M+JN_{in})$
+\\
+
+Ref.~\cite{ref38}
+&
+$O(T|R|g_mh_g^2)$
+&
+$O(|R|\log|V|\,\Theta)$
+&
+--
+&
+$O(|R|\log|V|\,\Theta)$
+\\
+
+\textbf{PLOSHA-RMFR}
+&
+$T_{pred}+T_{risk}+T_{AFLTO}$
+&
+$T_{\mathrm{plan}}$
+&
+$T_{\mathrm{agg}}$
+&
+$T_{\mathrm{del}},T_{\mathrm{sel}},T_{\mathrm{fail}}$
+\\
+
+\bottomrule
+\end{tabular}
+
+\vspace{1mm}
+\parbox{0.98\textwidth}{\scriptsize
+-- denotes functionality not separately evaluated
+or quantified in the corresponding scheme.
+$T_{\mathrm{rob}}$ denotes the native robustness
+processing cost of Ref.~\cite{ref24}.
+The PLOSHA-RMFR cost expressions are defined
+in the accompanying analysis.}
+\end{table*}
+\subsection{Computation Cost Analysis}
+
+Table~\ref{tab:comp-cost} compares the computational
+operations of representative adaptive scheduling,
+privacy-preserving aggregation, and fault-tolerant
+processing schemes. Ref.~\cite{ref22} employs
+federated DQN learning and adaptive task allocation,
+incurring model-training and aggregation costs.
+Ref.~\cite{ref24} combines cryptographic aggregation
+with robustness processing. Ref.~\cite{ref37}
+performs fault-tolerant workflow scheduling through
+replication and resubmission, whereas
+Ref.~\cite{ref38} integrates MT-LSTM prediction
+with graph-based placement optimization.
+
+PLOSHA-RMFR employs EWMA-based prediction,
+adaptive micro-slot planning, TEE-assisted
+aggregation, and durable selective recovery.
+Let the per-report transformation cost be
+\begin{equation}
+T_{\mathrm{tr}}
+=
+T_{AES}+T_{TEE}+T_{PEnc}+T_{PAdd},
+\end{equation}
+where $T_{TEE}$ excludes separately counted
+cryptographic operations.
+
+The aggregation planning cost is
+\begin{equation}
+T_{\mathrm{plan}}
+=
+T_{\mathrm{part}}+N_{\mathrm{sch}}T_{sch},
+\end{equation}
+where $T_{\mathrm{part}}=O(m_{\max})$ denotes
+adaptive micro-slot selection and $N_{\mathrm{sch}}$
+is the number of scheduling decisions.
+
+The normal aggregation cost is
+\begin{equation}
+\begin{aligned}
+T_{\mathrm{agg}}
+={}&N_s(T_{\mathrm{tr}}+T_{\mathrm{chk}})
++K_{\mathrm{reg}}T_{\mathrm{cp}}\\
+&+(m^{*}-1)T_{PAdd}+T_{\mathrm{final}},
+\end{aligned}
+\label{eq:comp-agg}
+\end{equation}
+where $N_s$ denotes the number of distinct reports
+processed, $T_{\mathrm{chk}}$ is the report-context
+and duplicate-validation cost, and $K_{\mathrm{reg}}$
+is the number of checkpoint registrations.
+$T_{\mathrm{cp}}$ includes checkpoint construction,
+authentication, verification, and registry processing,
+while $T_{\mathrm{final}}$ accounts for final
+commitment authentication and verification.
+
+For selective recovery, let $N_{\mathrm{rep}}$
+denote the number of retransmission attempts
+processed, including duplicates, and
+$N_{\mathrm{rec}}$ the number of unique missing
+reports successfully reconstructed. The recovery
+cost is
+\begin{equation}
+\begin{aligned}
+T_{\mathrm{sel}}
+={}&K_{\mathrm{fetch}}T_{\mathrm{restore}}
++N_{\mathrm{rep}}T_{\mathrm{chk}}\\
+&+N_{\mathrm{rec}}T_{\mathrm{tr}}
++K_{\mathrm{upd}}T_{\mathrm{cp}}\\
+&+(m^{*}-1)T_{PAdd},
+\end{aligned}
+\label{eq:comp-selective}
+\end{equation}
+where $K_{\mathrm{fetch}}$ and $K_{\mathrm{upd}}$
+denote the numbers of restored and updated
+checkpoints, respectively, and $T_{\mathrm{restore}}$
+accounts for checkpoint validation and state
+reconstruction.
+
+Predictive delegation and failover additionally
+require recipient selection, authorization,
+and secure key provisioning:
+\begin{align}
+T_{\mathrm{del}}
+&=T_{\mathrm{select}}+T_{\mathrm{auth}}
++T_{\mathrm{key}},\\
+T_{\mathrm{fail}}
+&=T_{\mathrm{sel}}+T_{\mathrm{del}}
++T_{\mathrm{att}}+T_{\mathrm{own}},
+\end{align}
+where $T_{\mathrm{att}}$ is incurred when fresh
+attestation is required, and $T_{\mathrm{own}}$
+denotes atomic ownership reassignment.
+Delegated report processing is accounted for
+in $T_{\mathrm{agg}}$.
+
+Under Theorem~\ref{thm:availability}, the number
+of previously due reports requiring reconstruction
+after a crash at $t_f$ is
+\begin{equation}
+N_{\mathrm{miss}}(t_f)
+=
+N_{\mathrm{due}}(t_f)-N_{\mathrm{cp}}(t_f),
+\end{equation}
+where $N_{\mathrm{cp}}(t_f)$ denotes durably
+checkpointed due reports. Thus, successful
+reconstruction avoids repeated cryptographic
+transformation of preserved contributions.
+
+Although durable checkpointing introduces
+authentication and registry-processing overhead,
+selective recovery reduces redundant report
+transformation relative to full-epoch
+reconstruction. The resulting computational
+benefit depends on checkpoint coverage,
+retransmission volume, and recovery conditions,
+rather than solely on the number of affected
+micro-slots.
+
+Since the compared schemes address different
+functional objectives, Table~\ref{tab:comp-cost}
+characterizes their computational operations
+rather than establishing unconditional
+end-to-end performance superiority.
+
+\subsection{Communication Cost Analysis}
+\label{subsec:communication-cost}
+
+This subsection analyzes the communication cost of PLOSHA-RMFR and compares it with representative workload-management, fault-tolerant scheduling, and privacy-preserving aggregation schemes. 
+Let $|Data|$, $|CT_{AES}|$, and $|CT_{P}|$ denote the sizes of plaintext sensor data, AES-GCM ciphertexts, and Paillier ciphertexts, respectively. Furthermore, let $|Sig|$, $|Model|$, $|Sched|$, $|Pred|$, $|Place|$, $|Meta|$, $|State|$, $|DSP|$, and $|FSM|$ denote the sizes of digital signatures, federated model updates, scheduling messages, prediction messages, placement-control messages, micro-slot coordination metadata, recovery-state information, delegation-state packets, and failover-state migration messages, respectively. The communication-cost comparison is summarized in Table~\ref{tab:commcost}.
+
+\begin{table}[t]
+\centering
+\caption{Communication Cost Comparison}
+\label{tab:commcost}
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\renewcommand{\arraystretch}{1.15}
+
+\begin{tabular}{llll}
+\toprule
+\textbf{Scheme} &
+\makecell[l]{\textbf{Data}\\\textbf{Collection}} &
+\textbf{Coordination} &
+\textbf{Recovery} \\
+\midrule
+
+Ref.~\cite{ref22}
+& $N_s|Data|$
+& $B_{\mathrm{fed}}$
+& -- \\
+
+Ref.~\cite{ref24}
+& $N_s(|CT_P|+|Sig|)$
+& $N_s|Sig|$
+& $B_{\mathrm{rob}}$ \\
+
+Ref.~\cite{ref37}
+& $N_s|Data|$
+& $|Sched|$
+& $B_{\mathrm{rep}}$ \\
+
+Ref.~\cite{ref38}
+& $N_s|Data|$
+& $|Pred|+|Place|$
+& $B_{\mathrm{mig}}$ \\
+
+\textbf{PLOSHA-RMFR}
+& $N_s|CT_{AES}|$
+& $B_{\mathrm{coord}}$
+& \makecell[l]{
+$B_{\mathrm{del}},B_{\mathrm{sel}},$\\
+$B_{\mathrm{fail}}$} \\
+
+\bottomrule
+\end{tabular}
+
+\vspace{1mm}
+\parbox{\columnwidth}{\scriptsize
+-- denotes communication not separately quantified.
+$B_{\mathrm{fed}}$, $B_{\mathrm{rob}}$,
+$B_{\mathrm{rep}}$, and $B_{\mathrm{mig}}$
+represent native federated synchronization,
+robustness, replication/resubmission, and
+migration traffic, respectively.}
+\end{table}
+Table~\ref{tab:commcost} compares the communication
+requirements of representative adaptive scheduling,
+secure aggregation, and fault-tolerant processing
+schemes. Ref.~\cite{ref22} incurs federated model
+synchronization traffic, whereas Ref.~\cite{ref24}
+transmits Paillier ciphertexts and authentication
+evidence. Refs.~\cite{ref37} and \cite{ref38}
+introduce recovery traffic through their native
+replication, resubmission, and migration mechanisms.
+
+PLOSHA-RMFR employs compact AES-GCM ciphertexts
+for sensor-to-fog transmission, while durable
+checkpointing introduces additional coordination
+traffic. The normal coordination cost is
+\begin{equation}
+\begin{aligned}
+B_{\mathrm{coord}}
+={}&
+\sum_{\ell=1}^{K_{\mathrm{reg}}}|CP_\ell|
++B_{\mathrm{ack}}\\
+&+|T_i|+|\sigma_i|+B_{\mathrm{ctrl}},
+\end{aligned}
+\label{eq:comm-coord}
+\end{equation}
+where $|CP_\ell|$ denotes the signed checkpoint
+size, $B_{\mathrm{ack}}$ accounts for durable
+inclusion acknowledgments, and $B_{\mathrm{ctrl}}$
+includes manifest registration, heartbeat,
+registry, and feedback messages.
+
+For explicit report-coverage representation,
+the checkpoint size is
+\begin{equation}
+|CP_\ell|
+=
+|CT_P|+|Sig|+|Meta|
++|\mathcal R_\ell||rid|,
+\end{equation}
+where $\mathcal R_\ell$ denotes the checkpointed
+report set. Thus, checkpoint communication depends
+on both aggregation granularity and coverage size.
+
+The selective recovery communication cost is
+\begin{equation}
+\begin{aligned}
+B_{\mathrm{sel}}
+={}&
+\sum_{\ell=1}^{K_{\mathrm{fetch}}}|CP_\ell|
++N_{\mathrm{rep}}|CT_{AES}|\\
+&+\sum_{\ell=1}^{K_{\mathrm{upd}}}|CP_\ell^{rec}|
++B_{\mathrm{ctrl}}^{rec},
+\end{aligned}
+\label{eq:comm-selective}
+\end{equation}
+where $K_{\mathrm{fetch}}$ and $K_{\mathrm{upd}}$
+denote the numbers of restored and updated
+checkpoints, respectively, and $N_{\mathrm{rep}}$
+counts retransmitted reports, including duplicates.
+$B_{\mathrm{ctrl}}^{rec}$ includes retransmission
+requests, acknowledgments, and registry updates.
+
+Predictive delegation incurs
+\begin{equation}
+\begin{aligned}
+B_{\mathrm{del}}
+={}&|DSP|+|Cred^{del}|\\
+&+B_{\mathrm{key}}^{del}+B_{\mathrm{off}}
++B_{\mathrm{ctrl}}^{del},
+\end{aligned}
+\end{equation}
+where $B_{\mathrm{off}}$ accounts for additional
+report-forwarding traffic.
+
+For whole-node failover,
+\begin{equation}
+\begin{aligned}
+B_{\mathrm{fail}}
+={}&B_{\mathrm{sel}}+|FSM|+|RC|\\
+&+B_{\mathrm{key}}^{rec}
++B_{\mathrm{att}}+B_{\mathrm{route}}
++B_{\mathrm{own}},
+\end{aligned}
+\label{eq:comm-failover}
+\end{equation}
+where $B_{\mathrm{key}}^{del}$ and
+$B_{\mathrm{key}}^{rec}$ denote secure key-provisioning
+traffic, $B_{\mathrm{att}}$ accounts for fresh
+attestation when required, $B_{\mathrm{route}}$
+represents authenticated sensor redirection,
+and $B_{\mathrm{own}}$ covers ownership reassignment.
+
+Under Theorem~\ref{thm:availability}, the number
+of previously due reports requiring reconstruction
+after a crash is
+\begin{equation}
+N_{\mathrm{miss}}(t_f)
+=
+N_{\mathrm{due}}(t_f)-N_{\mathrm{cp}}(t_f).
+\end{equation}
+Consequently, selective recovery avoids retransmitting
+durably checkpointed contributions rather than
+reconstructing the entire aggregation window.
+
+Although DMC introduces additional coordination
+traffic, its recovery communication benefit increases
+with durable checkpoint coverage. The overall
+communication advantage depends on checkpoint
+representation, retransmission volume, and
+mode-specific recovery overhead.
+
+\subsection{Performance Analysis}
+\label{subsec:performance-analysis}
+
+We evaluate PLOSHA-RMFR in terms of aggregation
+efficiency, predictive workload distribution,
+fault-recovery effectiveness, adaptive partitioning,
+communication overhead, and service availability.
+Additional experiments characterize cryptographic
+costs, recovery robustness, and adaptive threshold
+behavior.
+
+\subsubsection{Experimental Setup}
+
+\textit{Testbed and Implementation.}
+The experimental platform comprises an Intel Core
+i5-10600 processor (6~cores, 12~threads, 3.30\,GHz)
+with hardware Intel SGX support, 14\,GB RAM, and
+Ubuntu 26.04~LTS.
+
+The prototype is implemented in C++17 with
+OpenSSL providing AES-256-GCM encryption,
+HMAC-SHA256 authentication, ECDSA signing, and
+2048-bit Paillier homomorphic aggregation.
+TEE-assisted ciphertext transformation executes
+inside a hardware Intel SGX enclave managed by
+Gramine~1.9. Enclave integrity is confirmed at
+startup through \texttt{/dev/attestation}; each
+run provenance record reports
+\texttt{execution\_mode: gramine-sgx} to certify
+hardware-backed execution.
+
+DMC maintains signed micro-slot checkpoints in
+storage independent of fog-node processes.
+The KRM maintains persistent recovery metadata,
+while sensors retain encrypted reports until
+authenticated durable inclusion or retention
+expiration. Recovery incorporates selective
+retransmission, duplicate suppression, scoped
+key provisioning, and generation-bound ownership.
+
+\textit{Baseline Configuration.}
+We consider learning-based adaptive scheduling
+\cite{ref22}, privacy-preserving aggregation
+\cite{ref24}, hybrid fault-tolerant workflow
+scheduling \cite{ref37}, and predictive
+fault-tolerant serverless edge processing
+\cite{ref38}.
+
+Each baseline is evaluated only for comparable
+functionality. Scheduling comparisons use a
+common secure aggregation backend, whereas
+cryptographic comparisons preserve native
+security operations. Recovery comparisons retain
+native buffering, checkpointing, and state-reuse
+mechanisms. Unsupported recovery functionality
+is not attributed to scheduling-only baselines.
+
+All comparisons use matched sensor traces,
+resource budgets, network conditions, failure
+schedules, and recovery deadlines. Baseline
+adaptations and implementation configurations
+are documented in the reproducibility package.
+
+\textit{Workloads.}
+The default configuration comprises 1,000 sensors
+and ten fog nodes, with 100 sensors per node.
+Scalability experiments vary the number of sensors
+from 500 to 10,000 and fog nodes from 5 to 100,
+maintaining 100 sensors per node. Workload
+intensity is controlled through sensor reporting
+rates, while resource heterogeneity is introduced
+through differentiated processing capacities with
+a maximum capability ratio of 5:1. Each run
+contains 30 aggregation epochs.
+
+\textit{Parameter Configuration.}
+Table~\ref{tab:experimental-parameters}
+summarizes the default experimental settings.
+Adaptive partitioning selects $m^*\in[1,16]$,
+unless explicitly extended for sensitivity
+analysis.
+
+The partitioning cost coefficients are
+calibrated using separate development traces
+and measured computation, communication,
+storage, and reconstruction costs.
+All parameters are fixed before test evaluation.
+
+\textit{Statistical Analysis.}
+Each configuration uses 30 independent runs
+with matched workload and failure traces across
+compared schemes. Results report means and
+95\% confidence intervals, together with median
+and interquartile ranges for skewed latency
+measurements.
+
+Pairwise comparisons use paired permutation
+tests and bootstrap confidence intervals for
+effect sizes, with Holm correction for multiple
+comparisons. Statistical significance is
+assessed at $p<0.05$.
+
+Availability uncertainty is estimated at the
+independent-run level to account for correlated
+epochs within each run.
+
+\textit{Correctness and Reproducibility.}
+Recovered aggregates are verified against
+ground-truth sums of authenticated included
+reports. Complete-sum correctness is evaluated
+only under full expected coverage.
+
+The reproducibility package includes source
+code, baseline configurations, parameter files,
+workload generators, fault-injection scripts,
+random seeds, raw measurements, and statistical
+analysis scripts.
+
+\subsubsection{\textbf{Experiment 1: Ablation of
+the PLOSHA Aggregation Architecture.}}
+This experiment isolates the contributions of
+adaptive partitioning and durable hierarchical
+aggregation. Five configurations are compared:
+
+\begin{itemize}
+\item \textit{Flat-Epoch:} Single-slot aggregation
+without durable intermediate checkpoints.
+
+\item \textit{Fixed-Slot:} Fixed micro-slot
+partitioning with local aggregate reuse.
+
+\item \textit{Adaptive-Slot:} Cost-aware adaptive
+partitioning with local aggregate reuse.
+
+\item \textit{Fixed-DMC:} Fixed partitioning
+with durable micro-slot checkpointing.
+
+\item \textit{Full PLOSHA:} Adaptive partitioning
+with durable hierarchical aggregation.
+\end{itemize}
+
+All configurations use identical cryptographic
+operations, sensor schedules, resource allocations,
+and retransmission buffers. Fixed configurations
+use $m=8$, while adaptive configurations select
+$m^*\in[1,16]$.
+
+The sensor population varies from 500 to 10,000
+under failure-free operation. Additional
+experiments use 1,000 sensors and ten fog nodes,
+with one node failing at 25\%, 50\%, or 75\%
+of the epoch.
+
+We measure end-to-end aggregation latency,
+CPU time, durable checkpointing overhead, and
+the number of report contributions requiring
+cryptographic reconstruction.
+
+Let $N_{\mathrm{due}}$ denote the number of
+reports scheduled before failure and
+$N_{\mathrm{cp}}$ the corresponding durably
+preserved contributions. The checkpoint-reuse
+ratio is
+\begin{equation}
+G_{\mathrm{reuse}}
+=
+\frac{N_{\mathrm{cp}}}{N_{\mathrm{due}}},
+\qquad N_{\mathrm{due}}>0.
+\end{equation}
+
+Fig.~\ref{fig:exp1} evaluates failure-free
+processing efficiency and the contribution of
+adaptive granularity and durable state reuse
+under interrupted aggregation.
+
+\begin{figure*}[t]
+\centering
+\IfFileExists{figures/Exp1.pdf}{
+\includegraphics[width=0.95\textwidth]{figures/Exp1.pdf}
+}{
+\fbox{\parbox[c][4cm][c]{0.92\textwidth}{
+\centering
+Experiment 1: Results pending\\[2mm]
+(a) Aggregation latency \quad
+(b) CPU time\\
+(c) Checkpoint-reuse ratio \quad
+(d) Reconstruction workload
+}}
+}
+\caption{Aggregation architecture ablation under
+increasing sensor populations and mid-epoch failures.}
+\label{fig:exp1}
+\end{figure*}
+
+
+\subsubsection{\textbf{Experiment 2: Predictive Scheduling
+and Workload Distribution.}}
+This experiment evaluates the effectiveness of
+prediction-driven workload redistribution under
+heterogeneous fog resources and dynamic workloads.
+
+PLOSHA-RMFR is compared with the scheduling
+mechanisms of \cite{ref22,ref37,ref38}, together
+with two internal variants:
+
+\begin{itemize}
+\item \textit{Reactive:} Uses current operational
+measurements without EWMA prediction.
+
+\item \textit{NoRisk:} Uses predicted capacity
+without reliability-aware risk evaluation.
+\end{itemize}
+
+All scheduling mechanisms operate over a common
+secure aggregation backend with identical
+checkpointing and report-processing operations.
+Native learning, prediction, and optimization
+mechanisms are retained in the external baselines.
+
+The number of fog nodes varies from 5 to 100,
+maintaining 100 sensors per node and a
+maximum processing-capacity ratio of 5:1.
+Each configuration executes 30 epochs under
+stable traffic, a 50\% workload burst beginning
+at epoch 12, and processing-capacity degradation
+affecting 20\% of nodes beginning at epoch 21.
+
+Let $w_j(t)$ denote the assigned report rate
+and $c_j(t)>0$ the independently measured
+processing capacity of available node $F_j$.
+The capacity-normalized workload is
+\begin{equation}
+u_j(t)=\frac{w_j(t)}{c_j(t)}.
+\end{equation}
+
+Workload imbalance is measured using
+\begin{equation}
+I_W(t)=
+\frac{
+\sqrt{
+\frac{1}{|\mathcal F_A|}
+\sum_{F_j\in\mathcal F_A}
+(u_j(t)-\bar u(t))^2
+}
+}{
+\bar u(t)+\epsilon
+},
+\label{eq:workload-imbalance}
+\end{equation}
+where $\mathcal F_A$ denotes available nodes,
+$\bar u(t)$ is their mean normalized workload,
+and $\epsilon>0$ prevents division by zero.
+
+We additionally measure scheduling latency,
+queue occupancy, workload migration frequency,
+and deadline-miss ratio. Prediction and model
+inference costs are included in scheduling
+overhead, with baseline training costs reported
+separately.
+
+Fig.~\ref{fig:exp2} examines scheduling
+scalability and responsiveness to workload
+bursts and resource degradation.
+
+\begin{figure*}[t]
+\centering
+\IfFileExists{figures/Exp2.pdf}{
+\includegraphics[width=0.95\textwidth]{figures/Exp2.pdf}
+}{
+\fbox{\parbox[c][4cm][c]{0.92\textwidth}{
+\centering
+Experiment 2: Results pending\\[2mm]
+(a) Workload imbalance \quad
+(b) Scheduling latency\\
+(c) Runtime imbalance trajectory \quad
+(d) Deadline-miss ratio
+}}
+}
+\caption{Predictive scheduling performance under
+heterogeneous resources and dynamic workloads.}
+\label{fig:exp2}
+\end{figure*}
+
+
+\subsubsection{\textbf{Experiment 3: Fault-Recovery
+Efficiency and Node-Outage Resilience.}}
+This experiment evaluates RMFR under complete
+fog-node outages, where the failed node's local
+aggregation and cryptographic state are
+inaccessible.
+
+PLOSHA-RMFR is compared with the applicable
+recovery mechanisms of \cite{ref24,ref37,ref38}
+and the following internal variants:
+
+\begin{itemize}
+\item \textit{RMFR-NoDMC:} Recovery without
+independently preserved aggregation checkpoints.
+
+\item \textit{Fixed-DMC:} Durable checkpointing
+with fixed micro-slot granularity.
+
+\item \textit{Full RMFR:} Adaptive granularity,
+durable checkpoints, and selective recovery.
+\end{itemize}
+
+External baselines are included only where
+equivalent report-level recovery can be
+implemented without replacing their native
+recovery mechanisms. Ref.~\cite{ref22} is
+excluded from native recovery comparisons.
+
+The experiment comprises two scenarios.
+
+\textit{Scenario A: Failure-rate scalability.}
+The testbed contains 5,000 sensors and 50 fog
+nodes. Between one and ten nodes are abruptly
+terminated, corresponding to failure ratios
+of 2\%--20\%. Failures are injected at the
+midpoint of an aggregation epoch.
+
+\textit{Scenario B: Mid-epoch state continuity.}
+A single node among ten fog nodes is terminated
+at 25\%, 50\%, or 75\% of the epoch.
+The replacement receives no state from the
+failed container and reconstructs aggregation
+progress exclusively from registered checkpoints
+and retained sensor reports.
+
+Sensor retransmission is evaluated under
+enabled and disabled configurations to
+distinguish checkpoint preservation from
+subsequent report reconstruction.
+
+We measure failure-detection latency,
+ownership-transfer and key-provisioning latency,
+checkpoint restoration time, report reconstruction
+time, and end-to-end recovery latency.
+
+The reconstruction workload is
+\begin{equation}
+N_{\mathrm{rec}}
+=
+N_{\mathrm{due}}-N_{\mathrm{cp}},
+\end{equation}
+representing due contributions not preserved
+in durable aggregation state. Actual successful
+reconstructions are reported separately.
+
+Recovery latency is measured from fault
+injection until restoration of the specified
+recovery target. Unsuccessful recovery attempts
+are reported as deadline misses rather than
+excluded from latency analysis.
+
+Fig.~\ref{fig:exp3} evaluates recovery latency,
+reconstruction workload, and preserved coverage
+under increasing failures and interruption timing.
+
+\begin{figure*}[t]
+\centering
+\IfFileExists{figures/Exp3.pdf}{
+\includegraphics[width=0.95\textwidth]{figures/Exp3.pdf}
+}{
+\fbox{\parbox[c][4cm][c]{0.92\textwidth}{
+\centering
+Experiment 3: Results pending\\[2mm]
+(a) Recovery latency versus failure ratio\\
+(b) Recovery latency breakdown\\
+(c) Reconstruction workload versus crash timing\\
+(d) Coverage with and without retransmission
+}}
+}
+\caption{Fault-recovery performance under complete
+fog-node outages and inaccessible local state.}
+\label{fig:exp3}
+\end{figure*}
+
+
+
+\subsubsection{\textbf{Experiment 4: Cost-Aware
+Adaptive Aggregation Granularity.}}
+This experiment evaluates the analytical
+partitioning mechanism in
+Eq.~\eqref{eq:optimal-partition} and its
+ability to balance checkpointing overhead
+against reconstruction exposure.
+
+We compare the following configurations:
+
+\begin{itemize}
+\item \textit{Fixed-$m$:} Static granularity
+with $m\in\{1,2,4,8,12,16\}$.
+
+\item \textit{Risk-Only:} Granularity determined
+by operational risk without capacity-dependent
+checkpointing cost.
+
+\item \textit{Adaptive:} Analytical selection
+using the proposed cost-aware objective.
+
+\item \textit{Empirical Oracle:} Retrospective
+selection of the lowest measured cost among
+all feasible integer granularities.
+\end{itemize}
+
+All configurations use identical DMC,
+cryptographic processing, and recovery
+procedures.
+
+We evaluate stable workloads, workload bursts,
+elevated failure risk, reduced processing
+capacity, and combined overload--failure
+conditions. The operational range is
+$m\in[1,16]$, with an extended sweep to
+$m=20$ exclusively for sensitivity analysis.
+
+For each operating condition, we record
+$Cap_i(t+1)$, $Risk_i(t)$, $a_i(t)$,
+$b_i(t)$, and the selected $m^*$.
+
+The measured cost is defined as
+\begin{equation}
+J_i^{\mathrm{obs}}(m)
+=
+C_i^{\mathrm{cp}}(m)
++
+Risk_i(t)C_i^{\mathrm{rec}}(m),
+\end{equation}
+where $C_i^{\mathrm{cp}}$ and
+$C_i^{\mathrm{rec}}$ denote measured checkpoint
+and conditional reconstruction costs in the
+same calibrated cost unit.
+
+The empirical oracle selects
+\begin{equation}
+m_i^{\mathrm{oracle}}
+=
+\arg\min_{1\leq m\leq m_{\max}}
+J_i^{\mathrm{obs}}(m).
+\end{equation}
+
+The empirical optimality gap is
+\begin{equation}
+G_i^{\mathrm{opt}}
+=
+\frac{
+J_i^{\mathrm{obs}}(m^*)-
+J_i^{\mathrm{obs}}(m_i^{\mathrm{oracle}})
+}{
+J_i^{\mathrm{obs}}(m_i^{\mathrm{oracle}})
+}.
+\end{equation}
+
+The experiment additionally measures
+checkpointing overhead, reconstruction
+exposure, and granularity-selection latency.
+Fig.~\ref{fig:exp4} examines the agreement
+between the analytical objective and measured
+operational costs.
+
+\begin{figure*}[t]
+\centering
+\IfFileExists{figures/Exp4.pdf}{
+\includegraphics[width=0.95\textwidth]{figures/Exp4.pdf}
+}{
+\fbox{\parbox[c][4cm][c]{0.92\textwidth}{
+\centering
+Experiment 4: Results pending\\[2mm]
+(a) Predicted versus measured partitioning cost\\
+(b) Selected granularity across operating conditions\\
+(c) Empirical optimality gap\\
+(d) Checkpoint--reconstruction trade-off
+}}
+}
+\caption{Cost-aware adaptive granularity and
+empirical partitioning efficiency.}
+\label{fig:exp4}
+\end{figure*}
+
+\subsubsection{\textbf{Experiment 5: Communication
+and Durable Checkpointing Overhead.}}
+This experiment evaluates the communication
+and storage costs introduced by authenticated
+aggregation, durable checkpointing, and
+multi-layer recovery.
+
+We compare Full PLOSHA-RMFR, Fixed-DMC,
+RMFR-NoDMC, and applicable recovery baselines
+from \cite{ref24,ref37,ref38}.
+
+The number of sensors varies from 500 to 10,000.
+Recovery communication is evaluated separately
+using 50 fog nodes and failure ratios of
+2\%--20\%.
+
+Total communication is decomposed as
+\begin{equation}
+B_{\mathrm{total}}
+=
+B_{\mathrm{data}}
++B_{\mathrm{coord}}
++B_{\mathrm{rec}},
+\end{equation}
+where $B_{\mathrm{data}}$ denotes encrypted
+report transmission, $B_{\mathrm{coord}}$
+includes checkpointing and authenticated
+control messages, and $B_{\mathrm{rec}}$
+includes recovery-state retrieval, key
+provisioning, retransmissions, and ownership
+coordination.
+
+Communication is measured using actual
+serialized message sizes across all relevant
+links, including authentication tags,
+signatures, coverage metadata, storage
+receipts, and repeated transmission attempts.
+
+We additionally measure durable storage
+consumption, checkpoint-registration latency,
+KRM processing overhead, and communication
+bytes per uniquely included report.
+
+To evaluate the checkpointing trade-off,
+we compare additional failure-free checkpoint
+traffic against the reconstruction traffic
+avoided under node failures.
+
+Fig.~\ref{fig:exp5} quantifies the communication
+and storage costs required to preserve
+recoverable aggregation progress.
+
+\begin{figure*}[t]
+\centering
+\IfFileExists{figures/Exp5.pdf}{
+\includegraphics[width=0.95\textwidth]{figures/Exp5.pdf}
+}{
+\fbox{\parbox[c][4cm][c]{0.92\textwidth}{
+\centering
+Experiment 5: Results pending\\[2mm]
+(a) Communication cost versus sensor population\\
+(b) Communication-cost breakdown\\
+(c) Recovery traffic versus failure ratio\\
+(d) Durable storage and registration overhead
+}}
+}
+\caption{Communication and durable checkpointing
+costs under increasing workloads and failures.}
+\label{fig:exp5}
+\end{figure*}
+
+\subsubsection{\textbf{Experiment 6: Aggregation
+Completeness, Correctness, and Availability.}}
+This experiment evaluates whether RMFR preserves
+correct aggregation results and service continuity
+under communication disruptions and node outages.
+
+We compare Full PLOSHA-RMFR, RMFR-NoDMC,
+Fixed-DMC, and external baselines supporting
+comparable aggregation and recovery semantics.
+
+The testbed contains 5,000 sensors and 50 fog
+nodes. Failure ratios vary from 2\% to 20\%,
+while additional communication disruptions
+prevent selected reports from arriving before
+the recovery deadline.
+
+For each logical domain and epoch, we measure
+post-recovery completeness
+\begin{equation}
+V_i^{rec}
+=
+\frac{|\mathcal R_{i,e}^{rec}|}
+{|\mathcal E_{i,e}|}.
+\end{equation}
+
+Aggregation correctness is evaluated using
+the absolute included-sum error
+\begin{equation}
+E_{\mathrm{sum}}
+=
+\left|
+\mathsf{Dec}_{sk_P}(C_{\mathrm{final}})
+-
+\sum_{rid\in\mathcal R_{\mathrm{final}}}
+d_{rid}
+\right|,
+\end{equation}
+under the configured plaintext encoding bounds.
+
+Let $\mathcal J$ denote all scheduled
+domain--epoch instances and $\mathsf{Commit}_j$
+indicate authenticated finalization before
+the configured deadline.
+
+Complete-result availability is
+\begin{equation}
+A_{\mathrm{complete}}
+=
+\frac{1}{|\mathcal J|}
+\sum_{j\in\mathcal J}
+\mathbf 1[
+\mathsf{Commit}_j\land Succ_j=1].
+\end{equation}
+
+For applications accepting authenticated
+partial results, service availability is
+\begin{equation}
+A_{\mathrm{service}}
+=
+\frac{1}{|\mathcal J|}
+\sum_{j\in\mathcal J}
+\mathbf 1[
+\mathsf{Commit}_j\land
+\mathsf{PolicyAccept}_j].
+\end{equation}
+
+The partial-result policy accepts authenticated
+results satisfying a fixed application coverage
+threshold $\tau_{\mathrm{app}}$, independently
+of the adaptive recovery threshold $\tau_v$.
+We evaluate $\tau_{\mathrm{app}}\in
+\{0.90,0.95,1.00\}$.
+
+We report complete, accepted-partial,
+rejected-partial, and uncommitted outcomes
+separately. All scheduled domain--epoch
+instances remain in the denominator,
+including unsuccessful recovery attempts.
+
+Fig.~\ref{fig:exp6} evaluates aggregation
+completeness, included-sum correctness,
+and availability with run-level uncertainty.
+
+\begin{figure*}[t]
+\centering
+\IfFileExists{figures/Exp6.pdf}{
+\includegraphics[width=0.95\textwidth]{figures/Exp6.pdf}
+}{
+\fbox{\parbox[c][4cm][c]{0.92\textwidth}{
+\centering
+Experiment 6: Results pending\\[2mm]
+(a) Report completeness versus failure ratio\\
+(b) Complete-result availability\\
+(c) Policy-dependent service availability\\
+(d) Finalization outcomes and sum correctness
+}}
+}
+\caption{Aggregation completeness, correctness,
+and conditional service availability.}
+\label{fig:exp6}
+\end{figure*}
+
+
+\section{Acknowledgement}
+This research has been supported by the Thammasat University Research Unit in Cyber Security.
+
+ \begin{thebibliography}{99}
+
+\bibitem{ref1}
+K. Tange, M. De Donno, X. Fafoutis, and N. Dragoni,
+``A systematic survey of industrial Internet of Things security: Requirements and fog computing opportunities,''
+\emph{IEEE Commun. Surveys Tuts.},
+vol. 22, no. 4, pp. 2489--2520, 2020.
+
+\bibitem{ref2}
+M. Alshammeri, M. Humayun, K. Haseeb, M. Alamri, A. Chehri and G. Jeon, "Intent-Based Secure Fault Tolerance Model With Integrated AI for Edge-IoT Networks," in IEEE Internet of Things Journal, vol. 13, no. 9, pp. 18325-18333
+
+\bibitem{ref3}
+J. Jin, K. Yu, J. Kua, N. Zhang, Z. Pang, and Q.-L. Han,
+``Cloud-fog automation: Vision, enabling technologies, and future research directions,''
+\emph{IEEE Trans. Ind. Informat.},
+vol. 20, no. 2, pp. 1039--1054, 2024.
+
+\bibitem{ref4}
+M. H. Kashani and E. Mahdipour,
+``Load balancing algorithms in fog computing,''
+\emph{IEEE Trans. Serv. Comput.},
+vol. 16, no. 2, pp. 1505--1521, 2023.
+
+\bibitem{ref5}
+S. Chen \emph{et al.},
+``A hybrid approach for fault-tolerance aware load balancing in fog computing,''
+\emph{Cluster Comput.},
+vol. 27, pp. 1--20, 2024.
+
+\bibitem{ref6}
+Y. Lu, Y. Zhang, Y. Zheng, R. Zhu and W. Xiang, "Adaptive Gossip-Enhanced SIR Models for Real-Time Routing Optimization and Fault Tolerance in Distributed Networks," in IEEE Transactions on Network and Service Management, vol. 23, pp. 3819-3832, 2026, doi: 10.1109/TNSM.2026.3680838.
+
+\bibitem{ref7}
+C. Peng, M. Luo, P. Vijayakumar, D. He, O. Said, and A. Tolba,
+``Multifunctional and multidimensional secure data aggregation scheme in WSNs,''
+\emph{IEEE Internet Things J.},
+vol. 9, no. 4, pp. 2657--2668, 2022.
+
+\bibitem{ref8}
+M. Vijarania \emph{et al.},
+``A systematic literature review on load-balancing techniques in fog computing: Architectures, strategies, and emerging trends,''
+\emph{Computers},
+vol. 14, no. 6, p. 217, 2025.
+
+\bibitem{ref9}
+A. Nemati and N. Mansouri,
+``Resource allocation in fog computing: A survey on current state and research challenges,''
+\emph{Knowl. Inf. Syst.},
+2024.
+
+\bibitem{ref10}
+N. Tripathy, S. Sahoo, N. S. Alghamdi \emph{et al.},
+``Energy and makespan optimised task mapping in fog enabled IoT application: A hybrid approach,''
+\emph{Sci. Rep.},
+vol. 16, p. 5210, 2026.
+
+\bibitem{ref11}
+M. Kaur and R. Aron,
+``FOCALB: Fog computing architecture of load balancing for scientific workflow applications,''
+\emph{J. Grid Comput.},
+vol. 19, no. 4, p. 40, 2021.
+
+\bibitem{ref12}
+M. Ebrahim and A. Hafid,
+``Resilience and load balancing in fog networks: A multi-criteria decision analysis approach,''
+\emph{Microprocess. Microsyst.},
+vol. 101, p. 104893, 2023.
+
+\bibitem{ref13}
+A. Ahmed, A. Alsharkawy, M. E. Embabi, and A. Emara,
+``Adaptive multi-criteria-based load balancing technique for resource allocation in fog-cloud environments,''
+\emph{Int. J. Comput. Netw. Commun.},
+vol. 16, no. 1, pp. 105--124, 2024.
+
+\bibitem{ref14}
+G. K. Walia, M. Kumar, and S. S. Gill,
+``AI-empowered fog/edge resource management for IoT applications: A comprehensive review, research challenges, and future perspectives,''
+\emph{IEEE Commun. Surveys Tuts.},
+vol. 26, no. 1, pp. 619--669, 2024.
+
+\bibitem{ref15}
+A. M. Jasim and H. Al-Raweshidy, "An Adaptive SDN-Based Load Balancing Method for Edge/Fog-Based Real-Time Healthcare Systems," in IEEE Systems Journal, vol. 18, no. 2, pp. 1139-1150, June 2024, doi: 10.1109/JSYST.2024.3402156. 
+
+\bibitem{ref16}
+A. Mukhopadhyay and M. Ruffini, "Edge Server Load Balancing Using Steerable Free Space Optics for Partial Mesh Optical Access Networks," in IEEE Transactions on Communications, vol. 74, pp. 4853-4865, 2026, doi: 10.1109/TCOMM.2026.3664452. 
+
+\bibitem{ref17}
+C. Tian, H. Cao, J. Xie, S. Garg, M. Alrashoud and P. Tiwari, "Community Detection-Empowered Self-Adaptive Network Slicing in Multi-Tier Edge-Cloud System," in IEEE Transactions on Network and Service Management, vol. 21, no. 3, pp. 2624-2636, June 2024, doi: 10.1109/TNSM.2023.3332509.
+
+\bibitem{ref18}
+M. Kirti, A. K. Maurya, and R. S. Yadav,
+``Fault-tolerance approaches for distributed and cloud computing environments: A systematic review, taxonomy and future directions,''
+\emph{Concurrency Comput. Pract. Exper.},
+vol. 36, no. 13, p. e8081, 2024.
+
+\bibitem{ref19}
+F. Liu, K. Hu, J. He, W. Hu, H. Li, M. Peng, and Y. He,
+``A fault-tolerant scheduling algorithm that minimizes the number of replicas in heterogeneous service-oriented cloud computing systems,''
+\emph{J. Supercomput.},
+vol. 80, no. 9, pp. 13079--13095, 2024.
+
+\bibitem{ref20}
+H. T. Rajab and M. F. Younis,
+``Dynamic fault tolerance aware scheduling for healthcare system on fog computing,''
+\emph{Iraqi J. Sci.},
+vol. 62, no. 1, pp. 308--318, 2021.
+
+\bibitem{ref21}
+V. Mohammadi, A. M. Rahmani, A. Darwesh, and A. Sahafi,
+``Fault tolerance in fog-based Social Internet of Things,''
+\emph{Knowl.-Based Syst.},
+vol. 265, p. 110376, 2023.
+
+\bibitem{ref22}
+P. Choppara and S. S. Mangalampalli, "Adaptive Task Scheduling in Fog Computing Using Federated DQN and K-Means Clustering," in IEEE Access, vol. 13, pp. 75466-75492, 2025, doi: 10.1109/ACCESS.2025.3563487. 
+
+\bibitem{ref23}
+M. R. Saha, M. Ehsanul Kader and R. Reaz, "Dependency, Deadline and Priority Aware Multi-Queue Dynamic Task Scheduling Using Heterogeneous Resources in Fog Environment," 2024 IEEE/ACM 17th International Conference on Utility and Cloud Computing (UCC), Sharjah, United Arab Emirates, 2024, pp. 9-16, doi: 10.1109/UCC63386.2024.00012.
+
+\bibitem{ref24}
+S. Shang, X. Li, K. Gu, L. Li, X. Zhang, and V. Pandi,
+``A Robust Privacy-Preserving Data Aggregation Scheme for Edge-Supported IIoT,''
+\emph{IEEE Trans. Ind. Informat.},
+vol. 20, no. 3, pp. 4305--4416, 2024.
+
+\bibitem{ref25}
+A. Younesi, M. Toghani, S. Safari, M. Ansari and T. Fahringer, "MOSAIC: Mobility-Oriented Scheduling and Intelligent Resource Allocation for IoT," in IEEE Transactions on Mobile Computing, vol. 25, no. 5, pp. 7291-7307, May 2026, doi: 10.1109/TMC.2025.3640765. 
+
+\bibitem{ref26}
+Y. Zheng, L. Hua, Y. Li and H. Lu, "Adaptive Network Slicing and Hierarchical Data Management for Edge-Assisted Multi-Task Video Enhancement," in IEEE Network, vol. 39, no. 3, pp. 63-71, May 2025, doi: 10.1109/MNET.2025.3535810.
+
+\bibitem{ref27}
+Z. Qin, H. Xiong, S. Wu, and J. Batamuliza,
+``A Survey of Proxy Re-Encryption for Secure Data Sharing in Cloud Computing
+,''
+\emph{IEEE Trans. Serv. Comput.},
+vol. 15, no. 4, pp. 1964--1982, 2022.
+
+\bibitem{ref28}
+M. Kumar \emph{et al.},
+``AI-based sustainable and intelligent offloading framework for IIoT in collaborative cloud-fog environments,''
+\emph{IEEE Trans. Consum. Electron.},
+2023.
+
+\bibitem{ref29}
+M. Abdel-Basset, G. Manogaran, M. Mohamed, and E. Rushdy,
+``A fault-tolerant aware scheduling method for fog-cloud environments,''
+\emph{Future Gener. Comput. Syst.},
+vol. 93, pp. 1--12, 2019.
+
+\bibitem{ref30}
+A. Demers \emph{et al.},
+``Epidemic algorithms for replicated database maintenance,''
+\emph{ACM SIGOPS Oper. Syst. Rev.},
+vol. 22, no. 1, pp. 8--32, 1988.
+
+\bibitem{ref31}
+F. Bonomi, R. Milito, J. Zhu, and S. Addepalli,
+``Fog computing and its role in the Internet of Things,''
+in \emph{Proc. 1st ACM MCC Workshop Mobile Cloud Comput.},
+2012, pp. 13--16.
+
+\bibitem{ref32}
+A. Younesi, M. Ansari, A. Ejlali, M. A. Fazli, M. Shafique and J. Henkel, "SIREN: Multiobjective Game-Theoretic Scheduler Based on Memory-Driven Gray Wolf Optimization in Fog–Cloud Computing," in IEEE Internet of Things Journal, vol. 13, no. 11, pp. 22983-22999, 1 June1, 2026, doi: 10.1109/JIOT.2026.3666558.
+
+\bibitem{ref33}
+A. Uta and F. J. Seinstra,
+``P2-SWAN: Real-time Privacy Preserving Computation for IoT Ecosystems,''
+in \emph{Proc. IEEE Int. Conf. Fog Edge Comput. (ICFEC)},
+2017, pp. 1--10.
+
+\bibitem{ref34}
+P. Paillier,
+``Public-key cryptosystems based on composite degree residuosity classes,''
+in \emph{Advances in Cryptology--EUROCRYPT'99},
+LNCS, vol. 1592, 1999, pp. 223--238.
+
+\bibitem{ref35}
+R. Liu, W. Wu, X. Guo, G. Zeng, and K. Li,
+``Replica fault-tolerant scheduling with time guarantee under energy constraint in fog computing,''
+\emph{Future Gener. Comput. Syst.},
+vol. 159, pp. 567--579, 2024.
+
+\bibitem{ref36}
+M. H. Shahab, Y. Sharma, A. Jindal, and A. Al-Dulaimy,
+``A bi-objective policy for resilient and sustainable SFC management in telco-cloud environments,''
+\emph{IEEE Access},
+vol. 13, 2025.
+
+
+\bibitem{ref37}
+Q. Ren and G. Yao,
+``A Hybrid Fault-Tolerant Workflow Scheduling With Performance Fluctuated Cloud Resources,''
+\emph{IEEE Trans. Serv. Comput.},
+vol. 19, no. 1, pp. 44--57, Jan.--Feb. 2026.
+
+
+\bibitem{ref38}
+Z. Xu \emph{et al.},
+``Efficient and Fault Tolerant Data Stream Processing With Uncertain Data Rates in Serverless Edge Computing,''
+\emph{IEEE Trans. Serv. Comput.},
+vol. 19, no. 1, pp. 295--308, Jan.--Feb. 2026.
+
+\bibitem{ref39}
+K. Cao, C. Tan, Y. Cui, and K. Li,
+``Preference-Aware Fault-Tolerant Function Embedding in Energy-Harvesting Serverless Edge Computing,''
+\emph{IEEE Trans. Serv. Comput.},
+vol. 19, no. 2, pp. 1464--1477, Mar.--Apr. 2026.
+
+\bibitem{ref40}
+A. Taghinezhad-Niar and J. Taheri,
+``Fault-Tolerant Cost-Efficient Scheduling for Energy and Deadline-Constrained IoT Workflows in Edge-Cloud Continuum,''
+\emph{IEEE Trans. Serv. Comput.},
+vol. 18, no. 5, pp. 2892--2903, Sept.--Oct. 2025.
+
+\bibitem{ref41}
+Q. He \emph{et al.},
+``EdgeHydra: Fault-Tolerant Edge Data Distribution Based on Erasure Coding,''
+\emph{IEEE Trans. Parallel Distrib. Syst.},
+vol. 36, no. 1, pp. 29--42, Jan. 2025.
+
+\bibitem{ref42}
+S. Long \emph{et al.},
+``Fault-Tolerant Aware Task Offloading Based on Reinforcement Learning in Mobile Edge Computing,''
+\emph{IEEE Trans. Mobile Comput.},
+vol. 25, no. 5, pp. 6068--6082, May 2026.
+
+
+
+\end{thebibliography}
+
+\end{document}

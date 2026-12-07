@@ -296,6 +296,7 @@ def plot_exp1_ablation_aggregation():
         'flat_epoch':    {'label': 'Flat-Epoch',    'color': '#d62728', 'marker': 'X', 'linestyle': ':'},
         'fixed_slot':    {'label': 'Fixed-Slot',    'color': '#ff7f0e', 'marker': 's', 'linestyle': '--'},
         'adaptive_slot': {'label': 'Adaptive-Slot', 'color': '#2ca02c', 'marker': '^', 'linestyle': '-.'},
+        'fixed_dmc':     {'label': 'Fixed-DMC',     'color': '#9467bd', 'marker': 'D', 'linestyle': '--'},
         'full_plosha':   {'label': 'PLOSHA-RMFR (Ours)',   'color': '#1f77b4', 'marker': 'o', 'linestyle': '-'},
     }
 
