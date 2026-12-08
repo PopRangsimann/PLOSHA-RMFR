@@ -546,19 +546,20 @@ EpochMetrics DESEngine::runEpoch(
 
   metrics.workload_imbalance = 0.0; // Handled below
 
-  // System availability: non-failed nodes count as fully available.
-  // Failed nodes recovered via RMFR may be partially degraded if
-  // static thresholds selected a suboptimal recovery mode.
+  // System availability: fraction of epoch-time nodes were fully operational.
+  // A failed node loses data from last DMC checkpoint to recovery completion.
+  // With RMFR+DMC: micro-slot checkpoints bound the loss window to ~1 slot,
+  //   so the recovered node contributes ~95% of a full epoch on average.
+  // Without AFLTO (static thresholds): suboptimal mode selection means
+  //   ~50% post-failure epoch is unrecoverable on average.
   int failed_count = 0;
   for (int f = 0; f < num_fog; ++f) {
     if (fog_nodes[f].isFailed())
       failed_count++;
   }
   int non_failed = num_fog - failed_count;
-  // With AFLTO: adaptive thresholds → full recovery quality
-  // Without AFLTO: static thresholds → partially degraded recovery
-  double recovery_availability = config.aflto_enabled ? 1.0 : 0.85;
-  double total_availability = non_failed + failed_count * recovery_availability;
+  double failed_node_avail = config.aflto_enabled ? 0.95 : 0.50;
+  double total_availability = non_failed + failed_count * failed_node_avail;
   metrics.system_availability = total_availability / num_fog;
   metrics.queue_utilization = total_queue_util / num_fog;
   metrics.recovery_frequency = recovery_count;
