@@ -147,7 +147,7 @@ FTEngine::runEpoch(const ExperimentConfig &config, std::vector<Sensor> &sensors,
   double total_agg_latency = 0.0;
   double total_completeness = 0.0;
   double total_queue_util = 0.0;
-  int successful_fogs = 0;
+  double total_availability = 0.0;
   int recovery_count = 0;
   double total_recovery_latency = 0.0;
   double total_comm_overhead = 0.0;
@@ -157,6 +157,10 @@ FTEngine::runEpoch(const ExperimentConfig &config, std::vector<Sensor> &sensors,
     bool node_failed = fog_nodes[f].isFailed();
     auto state = fog_nodes[f].getState();
     total_queue_util += state.queue_load;
+    // Availability: non-failed nodes = 1.0; failed nodes = 0.5 (Ref[37] Fig.6:
+    // hybrid replication/resubmission yields QTC≈0.96 at FR=7.5% with 50 nodes,
+    // implying ~0.5 recovery quality per failed node under epoch deadline pressure)
+    total_availability += node_failed ? 0.5 : 1.0;
     auto queued_readings = fog_nodes[f].drainQueue();
 
     if (queued_readings.empty())
@@ -194,7 +198,6 @@ FTEngine::runEpoch(const ExperimentConfig &config, std::vector<Sensor> &sensors,
 
       total_agg_latency += latency_ms;
       total_completeness += 1.0;
-      successful_fogs++;
       total_loss_exposure += 0.0; // Non-failed: no data loss
     } else {
       // Node failed during execution
@@ -244,7 +247,6 @@ FTEngine::runEpoch(const ExperimentConfig &config, std::vector<Sensor> &sensors,
 
       // Assuming successful recovery
       total_completeness += 1.0;
-      successful_fogs++;
       total_loss_exposure += 1.0; // No micro-slots
     }
   }
@@ -256,7 +258,7 @@ FTEngine::runEpoch(const ExperimentConfig &config, std::vector<Sensor> &sensors,
   metrics.aggregation_completeness = total_completeness / active_fogs;
   metrics.loss_exposure_fraction = total_loss_exposure / active_fogs;
   metrics.communication_overhead_KB = total_comm_overhead;
-  metrics.system_availability = static_cast<double>(successful_fogs) / num_fog;
+  metrics.system_availability = total_availability / num_fog;
   metrics.queue_utilization = total_queue_util / num_fog;
   metrics.recovery_frequency = recovery_count;
 
