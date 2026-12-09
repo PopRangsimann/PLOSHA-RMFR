@@ -24,7 +24,7 @@ void MetricsCollector::commitRun() {
         mean.communication_overhead_KB += m.communication_overhead_KB / n;
         mean.system_availability       += m.system_availability       / n;
         mean.queue_utilization         += m.queue_utilization         / n;
-        mean.recovery_frequency        += static_cast<int>(m.recovery_frequency / n + 0.5);
+        mean.recovery_frequency        += m.recovery_frequency / n;
         mean.scheduling_latency_ms     += m.scheduling_latency_ms     / n;
         mean.state_refresh_ms          += m.state_refresh_ms          / n;
         mean.workload_imbalance        += m.workload_imbalance        / n;
@@ -61,8 +61,11 @@ void MetricsCollector::writeEpochRecordsFile(const std::string& filepath) const 
             "workload_imbalance,processing_overhead_ms,energy_joules,"
             "scheduling_comm_kb,recomputation_overhead_ms,reused_microslot_count\n";
     file << std::fixed << std::setprecision(6);
-    for (size_t i = 0; i < epoch_records_.size(); ++i) {
-        const auto& m = epoch_records_[i];
+    // Fall back to run_means_ when epoch_records_ was cleared by commitRun()
+    const std::vector<EpochMetrics>& src_vec =
+        epoch_records_.empty() ? run_means_ : epoch_records_;
+    for (size_t i = 0; i < src_vec.size(); ++i) {
+        const auto& m = src_vec[i];
         file << i
              << "," << m.aggregation_latency_ms
              << "," << m.recovery_latency_ms

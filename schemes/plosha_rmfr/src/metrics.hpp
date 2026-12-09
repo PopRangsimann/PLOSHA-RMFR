@@ -17,7 +17,7 @@ struct EpochMetrics {
     double communication_overhead_KB = 0.0;
     double system_availability = 0.0;
     double queue_utilization = 0.0;
-    int recovery_frequency = 0;
+    double recovery_frequency = 0.0;
     double scheduling_latency_ms = 0.0;
     double state_refresh_ms = 0.0;
     double workload_imbalance = 0.0;

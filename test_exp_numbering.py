@@ -68,3 +68,26 @@ if failures:
     sys.exit(1)
 else:
     print(f"PASS — {6} experiments, Exp1-Exp6 only, no dead functions")
+
+# 7. recovery_frequency must be double (not int) in EpochMetrics
+hpp_metrics = (ROOT / 'schemes/plosha_rmfr/src/metrics.hpp').read_text()
+check('double recovery_frequency' in hpp_metrics,
+      "EpochMetrics::recovery_frequency must be double (was int — caused zero output)")
+
+# 8. commitRun must NOT use static_cast<int> on recovery_frequency
+cpp_metrics = (ROOT / 'schemes/plosha_rmfr/src/metrics.cpp').read_text()
+check('static_cast<int>(m.recovery_frequency' not in cpp_metrics,
+      "commitRun still has int-truncation cast on recovery_frequency")
+
+# 9. writeEpochRecordsFile must fall back to run_means_ when epoch_records_ empty
+fn_body = cpp_metrics[cpp_metrics.index('writeEpochRecordsFile(const std::string'):]
+check('run_means_' in fn_body[:fn_body.index('\n}\n')],
+      "writeEpochRecordsFile does not fall back to run_means_")
+
+if failures:
+    print("FAIL")
+    for f in failures:
+        print(f"  ✗ {f}")
+    sys.exit(1)
+else:
+    print(f"PASS — {6} experiments, Exp1-Exp6 only, no dead functions")
