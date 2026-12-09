@@ -67,7 +67,12 @@ public:
     // Record one epoch's metrics
     void recordEpoch(const EpochMetrics& m);
 
-    // Compute averages across all recorded epochs
+    // Close one independent run: average current epoch_records_ into run_means_,
+    // then clear epoch_records_ for the next run.
+    void commitRun();
+
+    // Compute averages; if commitRun() was called, std is Bessel-corrected
+    // across run means rather than pooled over all epochs.
     SweepPointResult computeAverages(double variable_value) const;
 
     // Reset for next sweep point
@@ -125,6 +130,7 @@ public:
 
 private:
     std::vector<EpochMetrics> epoch_records_;
+    std::vector<EpochMetrics> run_means_; // one entry per commitRun() call
 };
 
 } // namespace plosha

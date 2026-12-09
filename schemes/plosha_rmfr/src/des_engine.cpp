@@ -670,6 +670,7 @@ std::vector<SweepPointResult> DESEngine::runSweep(const SweepConfig &sweep,
                      ewma_states, feedback_states, rng);
         metrics_.recordEpoch(epoch_metrics);
       }
+      metrics_.commitRun();
     }
 
     // Audit trail: keep the per-epoch rows this point's mean/std summarise.
@@ -831,6 +832,7 @@ void DESEngine::runExp7_AFLTOAblation(const ExperimentConfig &config) {
                    ewma_states, feedback_states, rng);
       metrics_.recordEpoch(epoch_metrics);
     }
+      metrics_.commitRun();
     } // end seed loop
 
     // Audit trail: keep the per-epoch rows this point's mean/std summarise.
@@ -1058,6 +1060,7 @@ void DESEngine::runExp8_AblationAggregation(const ExperimentConfig &config) {
                        e, ewma_states, feedback_states, rng);
           metrics_.recordEpoch(epoch_metrics);
         }
+        metrics_.commitRun();
       }
       auto sweep_end = std::chrono::high_resolution_clock::now();
       double sweep_wall_ms =
@@ -1214,6 +1217,7 @@ void DESEngine::runExp9_SchedulingEfficiency(const ExperimentConfig &config) {
       if (convergence_epoch == -1)
         convergence_epoch = exp_config.num_epochs - 12;
       total_convergence_epochs += convergence_epoch;
+      metrics_.commitRun();
     }
 
     // Audit trail: all 30 iterations x 30 epochs behind this point's summary.
@@ -1339,6 +1343,7 @@ void DESEngine::runExp10_Heterogeneity(const ExperimentConfig &config) {
                             ewma_states, feedback_states, rng);
           metrics_.recordEpoch(m);
         }
+        metrics_.commitRun();
       }
 
       {

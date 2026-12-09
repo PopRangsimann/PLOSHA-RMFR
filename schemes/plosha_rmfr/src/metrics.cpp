@@ -12,6 +12,32 @@ void MetricsCollector::recordEpoch(const EpochMetrics& m) {
     epoch_records_.push_back(m);
 }
 
+void MetricsCollector::commitRun() {
+    if (epoch_records_.empty()) return;
+    EpochMetrics mean{};
+    double n = static_cast<double>(epoch_records_.size());
+    for (const auto& m : epoch_records_) {
+        mean.aggregation_latency_ms    += m.aggregation_latency_ms    / n;
+        mean.recovery_latency_ms       += m.recovery_latency_ms       / n;
+        mean.aggregation_completeness  += m.aggregation_completeness  / n;
+        mean.loss_exposure_fraction    += m.loss_exposure_fraction    / n;
+        mean.communication_overhead_KB += m.communication_overhead_KB / n;
+        mean.system_availability       += m.system_availability       / n;
+        mean.queue_utilization         += m.queue_utilization         / n;
+        mean.recovery_frequency        += static_cast<int>(m.recovery_frequency / n + 0.5);
+        mean.scheduling_latency_ms     += m.scheduling_latency_ms     / n;
+        mean.state_refresh_ms          += m.state_refresh_ms          / n;
+        mean.workload_imbalance        += m.workload_imbalance        / n;
+        mean.processing_overhead_ms    += m.processing_overhead_ms    / n;
+        mean.energy_joules             += m.energy_joules             / n;
+        mean.scheduling_comm_kb        += m.scheduling_comm_kb        / n;
+        mean.recomputation_overhead_ms += m.recomputation_overhead_ms / n;
+        mean.reused_microslot_count    += m.reused_microslot_count    / n;
+    }
+    run_means_.push_back(mean);
+    epoch_records_.clear();
+}
+
 namespace {
 // Same directory-creation idiom the existing writers use (POSIX mkdir -p).
 void ensureParentDir(const std::string& filepath) {
@@ -78,10 +104,17 @@ SweepPointResult MetricsCollector::computeAverages(double variable_value) const 
     SweepPointResult result;
     result.variable_value = variable_value;
 
-    if (epoch_records_.empty()) return result;
+    // Prefer run_means_ (one entry per independent seed run) over raw epoch records.
+    // run_means_ is populated by commitRun(); fall back to epoch_records_ for
+    // callers that never call commitRun (legacy path).
+    const std::vector<EpochMetrics>& src =
+        run_means_.empty() ? epoch_records_ : run_means_;
+    const bool bessel = !run_means_.empty(); // Bessel correction for independent runs
 
-    double n = static_cast<double>(epoch_records_.size());
-    for (const auto& m : epoch_records_) {
+    if (src.empty()) return result;
+
+    double n = static_cast<double>(src.size());
+    for (const auto& m : src) {
         result.avg_aggregation_latency += m.aggregation_latency_ms;
         result.avg_recovery_latency += m.recovery_latency_ms;
         result.avg_aggregation_completeness += m.aggregation_completeness;
@@ -126,7 +159,8 @@ SweepPointResult MetricsCollector::computeAverages(double variable_value) const 
         double var_sched = 0.0, var_refresh = 0.0, var_imbalance = 0.0;
         double var_lat = 0.0, var_overhead = 0.0, var_loss = 0.0,
                var_energy = 0.0, var_recomp = 0.0, var_reused = 0.0;
-        for (const auto& m : epoch_records_) {
+        double denom = bessel ? (n - 1.0) : n; // Bessel when using run means
+        for (const auto& m : src) {
             double d_sched = m.scheduling_latency_ms - result.avg_scheduling_latency;
             double d_refresh = m.state_refresh_ms - result.avg_state_refresh_ms;
             double d_imb = m.workload_imbalance - result.avg_workload_imbalance;
@@ -147,21 +181,22 @@ SweepPointResult MetricsCollector::computeAverages(double variable_value) const 
             var_recomp += d_recomp * d_recomp;
             var_reused += d_reused * d_reused;
         }
-        result.std_scheduling_latency = std::sqrt(var_sched / n);
-        result.std_state_refresh_ms = std::sqrt(var_refresh / n);
-        result.std_workload_imbalance = std::sqrt(var_imbalance / n);
-        result.std_aggregation_latency = std::sqrt(var_lat / n);
-        result.std_processing_overhead = std::sqrt(var_overhead / n);
-        result.std_loss_exposure = std::sqrt(var_loss / n);
-        result.std_energy_joules = std::sqrt(var_energy / n);
-        result.std_recomputation_overhead = std::sqrt(var_recomp / n);
-        result.std_reused_microslot_count = std::sqrt(var_reused / n);
+        result.std_scheduling_latency = std::sqrt(var_sched / denom);
+        result.std_state_refresh_ms = std::sqrt(var_refresh / denom);
+        result.std_workload_imbalance = std::sqrt(var_imbalance / denom);
+        result.std_aggregation_latency = std::sqrt(var_lat / denom);
+        result.std_processing_overhead = std::sqrt(var_overhead / denom);
+        result.std_loss_exposure = std::sqrt(var_loss / denom);
+        result.std_energy_joules = std::sqrt(var_energy / denom);
+        result.std_recomputation_overhead = std::sqrt(var_recomp / denom);
+        result.std_reused_microslot_count = std::sqrt(var_reused / denom);
     }
     return result;
 }
 
 void MetricsCollector::reset() {
     epoch_records_.clear();
+    run_means_.clear();
 }
 
 void MetricsCollector::writeCSVHeader(std::ofstream& file,

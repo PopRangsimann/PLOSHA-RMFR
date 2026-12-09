@@ -40,6 +40,7 @@ struct SweepPointResult {
 class MetricsCollector {
 public:
     void recordEpoch(const EpochMetrics& m);
+    void commitRun();
     SweepPointResult computeAverages(double variable_value) const;
     void reset();
 
@@ -51,6 +52,7 @@ public:
 
 private:
     std::vector<EpochMetrics> epoch_records_;
+    std::vector<EpochMetrics> run_means_;
 };
 
 } // namespace ftworkflow

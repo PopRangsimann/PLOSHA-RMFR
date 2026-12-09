@@ -333,6 +333,7 @@ std::vector<SweepPointResult> FTEngine::runSweep(const SweepConfig &sweep,
             runEpoch(config, sensors, fog_nodes, fog_aes_key, epoch_data, e, rng);
         metrics_.recordEpoch(epoch_metrics);
       }
+      metrics_.commitRun();
     }
     results.push_back(metrics_.computeAverages(val));
   }
@@ -486,6 +487,7 @@ void FTEngine::runExp9_SchedulingEfficiency(const ExperimentConfig &config) {
         }
         if (convergence_epoch == -1) convergence_epoch = exp_config.num_epochs - 12;
         total_convergence_epochs += convergence_epoch;
+        metrics_.commitRun();
     }
 
     auto avg = metrics_.computeAverages(num_fog_nodes);
