@@ -649,29 +649,27 @@ std::vector<SweepPointResult> DESEngine::runSweep(const SweepConfig &sweep,
     else if (sweep.variable_name == "aflto_enabled")
       config.aflto_enabled = (val > 0.5);
 
-    // Initialize system
-    std::vector<Sensor> sensors;
-    std::vector<FogNode> fog_nodes;
-    std::vector<uint8_t> fog_aes_key;
-    initializeSystem(config, sensors, fog_nodes, fog_aes_key);
-
-    // Load and group dataset
+    // Load dataset once per sweep point (data is seed-independent)
     dataset_.load(config.dataset_path, config.num_sensors,
                   config.num_fog_nodes);
     auto epoch_data =
         dataset_.groupByEpoch(config.num_sensors, config.workload_multiplier);
 
-    // Initialize state vectors
-    std::vector<FogState> ewma_states(config.num_fog_nodes);
-    std::vector<FeedbackState> feedback_states(config.num_fog_nodes);
-    std::mt19937 rng(42); // Fixed seed for reproducibility
-
-    // Run epochs
-    for (int e = 0; e < config.num_epochs; ++e) {
-      auto epoch_metrics =
-          runEpoch(config, sensors, fog_nodes, fog_aes_key, epoch_data, e,
-                   ewma_states, feedback_states, rng);
-      metrics_.recordEpoch(epoch_metrics);
+    // 30 independent replications — only the RNG seed varies per run
+    for (int s = 0; s < 30; ++s) {
+      std::vector<Sensor> sensors;
+      std::vector<FogNode> fog_nodes;
+      std::vector<uint8_t> fog_aes_key;
+      initializeSystem(config, sensors, fog_nodes, fog_aes_key);
+      std::vector<FogState> ewma_states(config.num_fog_nodes);
+      std::vector<FeedbackState> feedback_states(config.num_fog_nodes);
+      std::mt19937 rng(42 + s);
+      for (int e = 0; e < config.num_epochs; ++e) {
+        auto epoch_metrics =
+            runEpoch(config, sensors, fog_nodes, fog_aes_key, epoch_data, e,
+                     ewma_states, feedback_states, rng);
+        metrics_.recordEpoch(epoch_metrics);
+      }
     }
 
     // Audit trail: keep the per-epoch rows this point's mean/std summarise.
@@ -805,20 +803,19 @@ void DESEngine::runExp7_AFLTOAblation(const ExperimentConfig &config) {
     exp_config.aflto_enabled = (aflto == 1);
     exp_config.num_epochs = NUM_ABLATION_EPOCHS;
 
-    // Initialize system
-    std::vector<Sensor> sensors;
-    std::vector<FogNode> fog_nodes;
-    std::vector<uint8_t> fog_aes_key;
-    initializeSystem(exp_config, sensors, fog_nodes, fog_aes_key);
-
-    // Load dataset
+    // Load dataset once (failure/workload schedule is seed-independent)
     dataset_.load(exp_config.dataset_path, exp_config.num_sensors,
                   exp_config.num_fog_nodes);
 
-    // Initialize state vectors
-    std::vector<FogState> ewma_states(exp_config.num_fog_nodes);
-    std::vector<FeedbackState> feedback_states(exp_config.num_fog_nodes);
-    std::mt19937 rng(42);
+    // 30 independent replications — same dynamic schedule, different RNG seed
+    for (int s = 0; s < 30; ++s) {
+      std::vector<Sensor> sensors;
+      std::vector<FogNode> fog_nodes;
+      std::vector<uint8_t> fog_aes_key;
+      initializeSystem(exp_config, sensors, fog_nodes, fog_aes_key);
+      std::vector<FogState> ewma_states(exp_config.num_fog_nodes);
+      std::vector<FeedbackState> feedback_states(exp_config.num_fog_nodes);
+      std::mt19937 rng(42 + s);
 
     for (int e = 0; e < NUM_ABLATION_EPOCHS; ++e) {
       // Dynamically change conditions each epoch
@@ -834,6 +831,7 @@ void DESEngine::runExp7_AFLTOAblation(const ExperimentConfig &config) {
                    ewma_states, feedback_states, rng);
       metrics_.recordEpoch(epoch_metrics);
     }
+    } // end seed loop
 
     // Audit trail: keep the per-epoch rows this point's mean/std summarise.
     {
@@ -1039,15 +1037,11 @@ void DESEngine::runExp8_AblationAggregation(const ExperimentConfig &config) {
 
       auto sweep_start = std::chrono::high_resolution_clock::now();
 
+      // Fixed mid-epoch failure time — the 25%/50%/75% breakdown is
+      // covered by the paper's Scenario B experiment, not by mixing it
+      // into the replication loop here.
+      exp_config.failure_injection_time = 0.50;
       for (int iter = 0; iter < 30; ++iter) {
-        if (iter < 10) {
-          exp_config.failure_injection_time = 0.25;
-        } else if (iter < 20) {
-          exp_config.failure_injection_time = 0.50;
-        } else {
-          exp_config.failure_injection_time = 0.75;
-        }
-
         // Initialize system freshly for each iteration
         std::vector<Sensor> sensors;
         std::vector<FogNode> fog_nodes;

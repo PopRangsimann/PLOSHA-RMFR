@@ -361,17 +361,14 @@ SimResult FTServerlessEdgeSim::runExp9_SchedulingEfficiency() {
   buildSECNetwork(n_cl);
   initCrypto();
 
-  double overall_sched_ms = 0.0;
-  double overall_imbalance = 0.0;
   int num_epochs = 30;
+  rng_.seed(cfg_.seed);
+  buildSECNetwork(n_cl);
 
-  for (int iter = 0; iter < 30; ++iter) {
-      rng_.seed(cfg_.seed + iter);
-      buildSECNetwork(n_cl);
-      
-      double total_sched_ms_accum = 0.0;
-      double total_imbalance_accum = 0.0;
-      
+  double total_sched_ms_accum = 0.0;
+  double total_imbalance_accum = 0.0;
+
+  {
       for (int e = 0; e < num_epochs; ++e) {
           double multiplier = (e >= 12) ? 1.5 : 1.0;
           int current_sensors = n_sensors * multiplier;
@@ -453,9 +450,7 @@ SimResult FTServerlessEdgeSim::runExp9_SchedulingEfficiency() {
           }
           total_imbalance_accum += std::sqrt(var_sum / n_cl) / (w_bar + 1e-9);
       }
-      overall_sched_ms += total_sched_ms_accum / num_epochs;
-      overall_imbalance += total_imbalance_accum / num_epochs;
   }
 
-  return {cfg_.variable_value, overall_sched_ms / 30.0, overall_imbalance / 30.0, 0};
+  return {cfg_.variable_value, total_sched_ms_accum / num_epochs, total_imbalance_accum / num_epochs, 0};
 }

@@ -317,21 +317,22 @@ std::vector<SweepPointResult> FTEngine::runSweep(const SweepConfig &sweep,
     } else if (sweep.variable_name == "micro_slots")
       config.forced_micro_slots = static_cast<int>(val);
 
-    std::vector<Sensor> sensors;
-    std::vector<FogNode> fog_nodes;
-    std::vector<uint8_t> fog_aes_key;
-    initializeSystem(config, sensors, fog_nodes, fog_aes_key);
-
     dataset_.load(config.dataset_path, config.num_sensors,
                   config.num_fog_nodes);
     auto epoch_data =
         dataset_.groupByEpoch(config.num_sensors, config.workload_multiplier);
 
-    std::mt19937 rng(42);
-    for (int e = 0; e < config.num_epochs; ++e) {
-      auto epoch_metrics =
-          runEpoch(config, sensors, fog_nodes, fog_aes_key, epoch_data, e, rng);
-      metrics_.recordEpoch(epoch_metrics);
+    for (int s = 0; s < 30; ++s) {
+      std::vector<Sensor> sensors;
+      std::vector<FogNode> fog_nodes;
+      std::vector<uint8_t> fog_aes_key;
+      initializeSystem(config, sensors, fog_nodes, fog_aes_key);
+      std::mt19937 rng(42 + s);
+      for (int e = 0; e < config.num_epochs; ++e) {
+        auto epoch_metrics =
+            runEpoch(config, sensors, fog_nodes, fog_aes_key, epoch_data, e, rng);
+        metrics_.recordEpoch(epoch_metrics);
+      }
     }
     results.push_back(metrics_.computeAverages(val));
   }

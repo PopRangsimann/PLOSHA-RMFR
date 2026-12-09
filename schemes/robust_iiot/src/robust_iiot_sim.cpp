@@ -18,7 +18,7 @@ RobustIIoTSimulation::RobustIIoTSimulation()
       paillier_key_bits_(1024),
       dp_epsilon_(1.0)
 {
-    rng_.seed(std::chrono::steady_clock::now().time_since_epoch().count());
+    rng_.seed(42);
 
     cloud_center_.priv_key = BN_new();
     cloud_center_.pub_key = EC_POINT_new(EC_GROUP_new_by_curve_name(NID_X9_62_prime256v1));

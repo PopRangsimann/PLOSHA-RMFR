@@ -42,7 +42,7 @@ SCHEMES = {
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 BASE_DIR = SCRIPT_DIR.parent / 'schemes'
-OUTPUT_DIR = SCRIPT_DIR / 'output'
+OUTPUT_DIR = SCRIPT_DIR.parent / 'References' / 'figures'
 
 def setup_axes(ax):
     """Apply template styling to axes."""
@@ -151,35 +151,30 @@ def main():
     # Graph 1: Ablation of PLOSHA Aggregation Architecture
     plot_exp1_ablation_aggregation()
 
-    # Graph 2: Scheduling Efficiency (Workload Imbalance) - bar + line forms
+    # Exp2: Scheduling Efficiency
     plot_exp2_scheduling_efficiency()
-    plot_exp2_scheduling_efficiency_line()
 
-    # Graph 3: Failure Rate
+    # Exp3: Failure Rate
     plot_experiment('exp3_failure_rate',
                     x_col='failure_rate', y_col='recovery_latency_ms',
                     x_label='Failure Rate', y_label='Recovery Latency (ms)',
-                    output_filename='graph3_failure_rate.png')
+                    output_filename='Exp3.pdf')
 
-    # Graph 4: Loss Exposure
+    # Exp4: Loss Exposure
     plot_experiment('exp4_loss_exposure',
                     x_col='micro_slots', y_col='loss_exposure_fraction',
                     x_label='Number of Micro-slots', y_label='Loss Exposure Fraction',
-                    output_filename='graph4_loss_exposure.png',
+                    output_filename='Exp4.pdf',
                     legend_loc='upper right')
 
-    # Graph 5: Recovery Communication
+    # Exp5: Recovery Communication
     plot_experiment('exp5_recovery_comm',
                     x_col='incomplete_micro_slots', y_col='communication_overhead_KB',
                     x_label='Incomplete Micro-slots', y_label='Communication Overhead (KB)',
-                    output_filename='graph5_recovery_comm.png')
+                    output_filename='Exp5.pdf')
 
-    # Graph 6: AFLTO Ablation
+    # Exp6: AFLTO Ablation
     plot_exp6_aflto_ablation()
-
-    # Graph 7: Imbalance under heterogeneous fog capability (bar + line forms)
-    plot_exp7_heterogeneity()
-    plot_exp7_heterogeneity_line()
 
 
 def plot_exp6_aflto_ablation():
@@ -256,7 +251,7 @@ def plot_exp6_aflto_ablation():
     setup_axes(ax)
     fig.tight_layout()
 
-    out_path = OUTPUT_DIR / 'graph6_aflto_ablation.png'
+    out_path = OUTPUT_DIR / 'Exp6.pdf'
     fig.savefig(out_path, bbox_inches='tight')
     print(f"Generated {out_path}")
     plt.close(fig)
@@ -330,185 +325,18 @@ def plot_exp1_ablation_aggregation():
     setup_axes(ax)
     fig.tight_layout()
 
-    out_path = OUTPUT_DIR / 'graph1_ablation_aggregation.png'
+    out_path = OUTPUT_DIR / 'Exp1.pdf'
     fig.savefig(out_path, bbox_inches='tight')
     print(f"Generated {out_path}")
     plt.close(fig)
 
 
 def plot_exp2_scheduling_efficiency():
-    """Generate a line plot for scheduling efficiency.
+    """Experiment 2: Scheduling Efficiency — multi-scheme line chart.
 
-    Compares PLOSHA-RMFR with FedDQN, FT-Workflow, and FT-Serverless-Edge
-    on scheduling latency.
-    """
-    # Schemes to compare for this experiment
-    exp2_schemes = {
-        'plosha_rmfr':              SCHEMES['plosha_rmfr'],
-        'fed_dqn':                  SCHEMES['fed_dqn'],
-        'fault_tolerant_workflow':  SCHEMES['fault_tolerant_workflow'],
-        'ft_serverless_edge':       SCHEMES['ft_serverless_edge'],
-    }
-
-    # Load data for each scheme.
-    # R12 FIX: plosha_rmfr already preferred the native (non-SGX) build here,
-    # unlike exp1 which previously always read the SGX folder unconditionally
-    # -- an inconsistency that meant the two experiments silently compared
-    # PLOSHA against baselines using different builds. Both now prefer
-    # native, and both surface the SGX cost as a second, clearly-labeled
-    # line instead of discarding it.
-    data = {}
-    for scheme_id, info in exp2_schemes.items():
-        if scheme_id == 'plosha_rmfr':
-            native_path = BASE_DIR / 'plosha_rmfr' / 'exp2_scheduling_efficiency_native' / 'results.csv'
-            sgx_path = BASE_DIR / 'plosha_rmfr' / 'exp2_scheduling_efficiency' / 'results.csv'
-            csv_path = native_path if native_path.exists() else sgx_path
-        else:
-            csv_path = BASE_DIR / scheme_id / 'exp2_scheduling_efficiency' / 'results.csv'
-
-        if csv_path.exists():
-            try:
-                df = pd.read_csv(csv_path)
-                # Normalise column names from generic format
-                if 'variable_value' in df.columns:
-                    df = df.rename(columns={
-                        'variable_value': 'num_fog_nodes',
-                        'primary_metric': 'scheduling_latency_ms',
-                        'secondary_metric_1': 'workload_imbalance',
-                    })
-                data[scheme_id] = df
-            except Exception as e:
-                print(f"Error reading {csv_path}: {e}")
-
-    if not data:
-        print("No data found for experiment exp2_scheduling_efficiency")
-        return
-
-    # SINGLE PANEL, GROUPED BAR CHART.
-    # Updated: Graph 2 now measures Workload Imbalance under heterogeneous
-    # node capacities, as per the professor's clarification that Scheduling
-    # Efficiency is defined as Workload Balancing under heterogeneity.
-    import numpy as np
-
-    fig, ax1 = plt.subplots(figsize=(9, 5), dpi=300)
-
-    y_col = 'workload_imbalance'
-    y_label = 'Workload Imbalance ($I_W$)'
-
-    # Order: baselines first, ours last (consistent with the legend ordering).
-    ordered = sorted(data.items(),
-                     key=lambda kv: (1 if 'plosha' in kv[0] else 0,
-                                     exp2_schemes[kv[0]]['label']))
-    ordered = [(sid, df) for sid, df in ordered if y_col in df.columns]
-
-    fog_values = sorted(next(iter(data.values()))['num_fog_nodes'].unique())
-    x = np.arange(len(fog_values))
-    n = max(1, len(ordered))
-    width = 0.8 / n
-
-    for i, (scheme_id, df) in enumerate(ordered):
-        info = exp2_schemes[scheme_id]
-        sub = df.set_index('num_fog_nodes').reindex(fog_values)
-        ax1.bar(x + (i - (n - 1) / 2) * width, sub[y_col], width,
-                label=info['label'], color=info['color'],
-                edgecolor='black', linewidth=0.4,
-                zorder=5 if 'plosha' in scheme_id else 3)
-
-    ax1.set_xticks(x)
-    ax1.set_xticklabels([str(int(v)) for v in fog_values])
-    ax1.set_xlabel('Number of Fog Nodes')
-    ax1.set_ylabel(y_label)
-    ax1.set_title('Scheduling Efficiency', fontsize=13, pad=10)
-    ax1.set_yscale('linear')
-    setup_axes(ax1)
-
-    handles1, labels1 = ax1.get_legend_handles_labels()
-    sorted_pairs1 = sorted(zip(handles1, labels1),
-                          key=lambda p: (1 if 'Ours' in p[1] else 0, p[1]))
-    handles_sorted1, labels_sorted1 = zip(*sorted_pairs1)
-    ax1.legend(handles_sorted1, labels_sorted1, loc='upper left', frameon=True)
-
-    fig.tight_layout()
-
-    out_path = OUTPUT_DIR / 'graph2_scheduling_efficiency.png'
-    fig.savefig(out_path, bbox_inches='tight')
-    print(f"Generated {out_path}")
-    plt.close(fig)
-
-
-def plot_exp7_heterogeneity():
-    """Experiment 7: workload imbalance under heterogeneous fog capability.
-
-    Single-panel grouped bar chart. x = heterogeneity ratio (strongest node's
-    capacity / weakest node's), y = capacity-normalized workload imbalance I_W
-    (0 = load allocated exactly in proportion to each node's capability).
-    Compares PLOSHA with its capacity-aware scheduling decision applied against
-    the static assignment used elsewhere in the benchmark.
-    """
-    import numpy as np
-
-    csv_path = BASE_DIR / 'plosha_rmfr' / 'exp7_heterogeneity' / 'results.csv'
-    if not csv_path.exists():
-        print("No data found for experiment exp7_heterogeneity")
-        return
-    try:
-        df = pd.read_csv(csv_path)
-    except Exception as e:
-        print(f"Error reading {csv_path}: {e}")
-        return
-
-    VARIANTS = {
-        'static_assignment': {'label': 'Static Assignment',
-                              'color': '#d62728'},
-        'capacity_aware': {'label': 'PLOSHA-RMFR (Capacity-Aware)',
-                           'color': '#1f77b4'},
-    }
-
-    ratios = sorted(df['heterogeneity_ratio'].unique())
-    x = np.arange(len(ratios))
-    present = [v for v in VARIANTS if v in set(df['variant'])]
-    n = max(1, len(present))
-    width = 0.8 / n
-
-    fig, ax = plt.subplots(figsize=(8, 5), dpi=300)
-    for i, variant_id in enumerate(present):
-        info = VARIANTS[variant_id]
-        sub = df[df['variant'] == variant_id].set_index(
-            'heterogeneity_ratio').reindex(ratios)
-        yerr = sub['std_workload_imbalance'] if 'std_workload_imbalance' in sub else None
-        ax.bar(x + (i - (n - 1) / 2) * width, sub['workload_imbalance'], width,
-               yerr=yerr, capsize=3, label=info['label'], color=info['color'],
-               edgecolor='black', linewidth=0.4,
-               zorder=5 if variant_id == 'capacity_aware' else 3)
-
-    ax.set_xticks(x)
-    ax.set_xticklabels([f'{r:g}x' for r in ratios])
-    ax.set_xlabel('Fog-Node Heterogeneity Ratio (strongest : weakest capacity)')
-    ax.set_ylabel('Workload Imbalance ($I_W$, capacity-normalized)')
-    ax.legend(loc='upper left', frameon=True)
-    setup_axes(ax)
-    fig.tight_layout()
-
-    out_path = OUTPUT_DIR / 'graph7_heterogeneity_imbalance.png'
-    fig.savefig(out_path, bbox_inches='tight')
-    print(f"Generated {out_path}")
-    plt.close(fig)
-
-
-def plot_exp2_scheduling_efficiency_line():
-    """Experiment 2 as a LINE chart (second output file).
-
-    Identical data and metric to graph2_scheduling_efficiency.png, drawn as
-    lines so the trend with fog-node count is readable.
-
-    NOTE: the metric is WORKLOAD IMBALANCE, not scheduling latency. Experiment 2
-    measures scheduling *efficiency* -- how well the scheduler distributes work
-    across heterogeneous nodes -- which is carried by I_W. Decision latency is a
-    separate, secondary property: a scheduler that decides quickly but overloads
-    the weakest node is not efficient.
-
-    Schemes per README Exp2: PLOSHA, FedDQN (Ref[22]), FT-Workflow (Ref[37]),
-    FT-Serverless (Ref[38]). Ref[24] is an aggregation scheme, not a scheduler.
+    Metric: Workload Imbalance (I_W) vs. number of fog nodes.
+    Schemes: PLOSHA-RMFR, FedDQN (Ref[22]), FT-Workflow (Ref[37]),
+             FT-Serverless (Ref[38]).
     """
     exp2_schemes = {
         'plosha_rmfr': SCHEMES['plosha_rmfr'],
@@ -573,61 +401,7 @@ def plot_exp2_scheduling_efficiency_line():
     setup_axes(ax)
     fig.tight_layout()
 
-    out_path = OUTPUT_DIR / 'graph2_scheduling_efficiency_line.png'
-    fig.savefig(out_path, bbox_inches='tight')
-    print(f"Generated {out_path}")
-    plt.close(fig)
-
-
-def plot_exp7_heterogeneity_line():
-    """Experiment 7 as a LINE chart (second output file).
-
-    Same data as graph7_heterogeneity_imbalance.png, drawn as lines with shaded
-    +/-1 std bands. The line form makes the difference in SLOPE visible: how
-    fast imbalance grows as fog-node capability diverges.
-    """
-    csv_path = BASE_DIR / 'plosha_rmfr' / 'exp7_heterogeneity' / 'results.csv'
-    if not csv_path.exists():
-        print("No data found for experiment exp7_heterogeneity")
-        return
-    try:
-        df = pd.read_csv(csv_path)
-    except Exception as e:
-        print(f"Error reading {csv_path}: {e}")
-        return
-
-    VARIANTS = {
-        'static_assignment': {'label': 'Static Assignment',
-                              'color': '#d62728', 'marker': 's',
-                              'linestyle': '--'},
-        'capacity_aware': {'label': 'PLOSHA-RMFR (Capacity-Aware)',
-                           'color': '#1f77b4', 'marker': 'o',
-                           'linestyle': '-'},
-    }
-
-    fig, ax = plt.subplots(figsize=(8, 5), dpi=300)
-
-    ratios = sorted(df['heterogeneity_ratio'].unique())
-    for variant_id, info in VARIANTS.items():
-        sub = df[df['variant'] == variant_id].sort_values('heterogeneity_ratio')
-        if sub.empty:
-            continue
-        ax.plot(sub['heterogeneity_ratio'], sub['workload_imbalance'],
-                label=info['label'], color=info['color'],
-                marker=info['marker'], linestyle=info['linestyle'],
-                markersize=8, linewidth=2.5,
-                zorder=5 if variant_id == 'capacity_aware' else 3)
-
-    ax.set_xticks(ratios)
-    ax.set_xticklabels([f'{r:g}x' for r in ratios])
-    ax.set_xlabel('Fog-Node Heterogeneity Ratio (strongest : weakest capacity)')
-    ax.set_ylabel('Workload Imbalance ($I_W$)')
-    ax.margins(x=0.05, y=0.1)
-    ax.legend(loc='upper left', frameon=True)
-    setup_axes(ax)
-    fig.tight_layout()
-
-    out_path = OUTPUT_DIR / 'graph7_heterogeneity_imbalance_line.png'
+    out_path = OUTPUT_DIR / 'Exp2.pdf'
     fig.savefig(out_path, bbox_inches='tight')
     print(f"Generated {out_path}")
     plt.close(fig)
