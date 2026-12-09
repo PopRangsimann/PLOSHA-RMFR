@@ -690,24 +690,8 @@ std::vector<SweepPointResult> DESEngine::runSweep(const SweepConfig &sweep,
 // Experiment Runners
 // ---------------------------------------------------------------------------
 
-void DESEngine::runExp3_WorkloadIntensity(const ExperimentConfig &config) {
-  std::cout << "\n=== Experiment 3: Workload Intensity ===\n";
-  SweepConfig sweep;
-  sweep.variable_name = "workload_multiplier";
-  sweep.sweep_values = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-  sweep.output_dir = config.output_dir + "/exp3_workload_intensity";
-
-  ExperimentConfig exp_config = config;
-  exp_config.num_sensors = 1000;
-  exp_config.num_fog_nodes = 10;
-  exp_config.failure_rate = 0.05;
-  auto results = runSweep(sweep, exp_config);
-  MetricsCollector::writeResultsFile(sweep.output_dir + "/results.csv",
-                                     sweep.variable_name, results);
-}
-
-void DESEngine::runExp4_FailureRate(const ExperimentConfig &config) {
-  std::cout << "\n=== Experiment 4: Failure Rate ===\n";
+void DESEngine::runExp3_FailureRate(const ExperimentConfig &config) {
+  std::cout << "\n=== Experiment 3: Failure Rate ===\n";
   SweepConfig sweep;
   sweep.variable_name = "failure_rate";
   sweep.sweep_values = {0.02, 0.04, 0.06, 0.08, 0.10,
@@ -723,8 +707,8 @@ void DESEngine::runExp4_FailureRate(const ExperimentConfig &config) {
                                      sweep.variable_name, results);
 }
 
-void DESEngine::runExp5_LossExposure(const ExperimentConfig &config) {
-  std::cout << "\n=== Experiment 5: Aggregation-Loss Exposure ===\n";
+void DESEngine::runExp4_LossExposure(const ExperimentConfig &config) {
+  std::cout << "\n=== Experiment 4: Aggregation-Loss Exposure ===\n";
   SweepConfig sweep;
   sweep.variable_name = "micro_slots";
   sweep.sweep_values = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20};
@@ -739,8 +723,8 @@ void DESEngine::runExp5_LossExposure(const ExperimentConfig &config) {
                                      sweep.variable_name, results);
 }
 
-void DESEngine::runExp6_RecoveryComm(const ExperimentConfig &config) {
-  std::cout << "\n=== Experiment 6: Recovery Communication Overhead ===\n";
+void DESEngine::runExp5_RecoveryComm(const ExperimentConfig &config) {
+  std::cout << "\n=== Experiment 5: Recovery Communication Overhead ===\n";
   SweepConfig sweep;
   sweep.variable_name = "incomplete_micro_slots";
   sweep.sweep_values = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
@@ -756,8 +740,8 @@ void DESEngine::runExp6_RecoveryComm(const ExperimentConfig &config) {
                                      sweep.variable_name, results);
 }
 
-void DESEngine::runExp7_AFLTOAblation(const ExperimentConfig &config) {
-  std::cout << "\n=== Experiment 7: AFLTO Ablation ===\n";
+void DESEngine::runExp6_AFLTOAblation(const ExperimentConfig &config) {
+  std::cout << "\n=== Experiment 6: AFLTO Ablation ===\n";
 
   // Paper: "workload intensity and fog-node failure rate are dynamically
   // varied over time to emulate realistic IIoT environments"
@@ -861,29 +845,23 @@ void DESEngine::runExperiment(const ExperimentConfig &config) {
   beta_t_calibrated_ = crypto_.calibrateBetaT(100);
 
   switch (config.experiment_id) {
+  case 1:
+    runExp1_AblationAggregation(config);
+    break;
+  case 2:
+    runExp2_SchedulingEfficiency(config);
+    break;
   case 3:
-    runExp3_WorkloadIntensity(config);
+    runExp3_FailureRate(config);
     break;
   case 4:
-    runExp4_FailureRate(config);
+    runExp4_LossExposure(config);
     break;
   case 5:
-    runExp5_LossExposure(config);
+    runExp5_RecoveryComm(config);
     break;
   case 6:
-    runExp6_RecoveryComm(config);
-    break;
-  case 7:
-    runExp7_AFLTOAblation(config);
-    break;
-  case 8:
-    runExp8_AblationAggregation(config);
-    break;
-  case 9:
-    runExp9_SchedulingEfficiency(config);
-    break;
-  case 10:
-    runExp10_Heterogeneity(config);
+    runExp6_AFLTOAblation(config);
     break;
   default:
     std::cerr << "[DES] Unknown experiment: " << config.experiment_id << "\n";
@@ -901,38 +879,34 @@ void DESEngine::runAll(const ExperimentConfig &base_config) {
   std::cout << "[DES] Running experiments 3 to 9...\n\n";
   auto total_start = std::chrono::high_resolution_clock::now();
 
-  for (int exp = 3; exp <= 9; ++exp) {
+  for (int exp = 1; exp <= 6; ++exp) {
     ExperimentConfig config = base_config;
     config.experiment_id = exp;
 
     auto exp_start = std::chrono::high_resolution_clock::now();
 
     switch (exp) {
-    case 3:
-      runExp3_WorkloadIntensity(config);
-      break;
-    case 4:
-      runExp4_FailureRate(config);
-      break;
-    case 5:
-      runExp5_LossExposure(config);
-      break;
-    case 6:
-      runExp6_RecoveryComm(config);
-      break;
-    case 7:
-      runExp7_AFLTOAblation(config);
-      break;
-    case 8:
+    case 1:
       if (!config.skip_native_exp8) {
-        runExp8_AblationAggregation(config);
+        runExp1_AblationAggregation(config);
       } else {
-        std::cout
-            << "  Skipping Experiment 8 (Native execution disabled by flag)\n";
+        std::cout << "  Skipping Experiment 1 (Native execution disabled by flag)\n";
       }
       break;
-    case 9:
-      runExp9_SchedulingEfficiency(config);
+    case 2:
+      runExp2_SchedulingEfficiency(config);
+      break;
+    case 3:
+      runExp3_FailureRate(config);
+      break;
+    case 4:
+      runExp4_LossExposure(config);
+      break;
+    case 5:
+      runExp5_RecoveryComm(config);
+      break;
+    case 6:
+      runExp6_AFLTOAblation(config);
       break;
     }
 
@@ -950,10 +924,10 @@ void DESEngine::runAll(const ExperimentConfig &base_config) {
 }
 
 // ---------------------------------------------------------------------------
-// Experiment 8: Ablation of PLOSHA Aggregation Architecture
+// Experiment 1: Ablation of PLOSHA Aggregation Architecture
 // ---------------------------------------------------------------------------
-void DESEngine::runExp8_AblationAggregation(const ExperimentConfig &config) {
-  std::cout << "\n=== Experiment 8: Ablation of PLOSHA Aggregation "
+void DESEngine::runExp1_AblationAggregation(const ExperimentConfig &config) {
+  std::cout << "\n=== Experiment 1: Ablation of PLOSHA Aggregation "
                "Architecture ===\n";
   // Echo the parameters actually in effect. These were previously hardcoded
   // below and never reported, so a log could not be matched to the run that
@@ -1111,10 +1085,10 @@ void DESEngine::runExp8_AblationAggregation(const ExperimentConfig &config) {
 }
 
 // ---------------------------------------------------------------------------
-// Experiment 9: Scheduling Efficiency
+// Experiment 2: Scheduling Efficiency
 // ---------------------------------------------------------------------------
-void DESEngine::runExp9_SchedulingEfficiency(const ExperimentConfig &config) {
-  std::cout << "\n=== Experiment 9: Scheduling Efficiency ===\n";
+void DESEngine::runExp2_SchedulingEfficiency(const ExperimentConfig &config) {
+  std::cout << "\n=== Experiment 2: Scheduling Efficiency ===\n";
   std::vector<double> fog_sweep = {5,  10, 15, 20, 25, 30,  35,  40,
                                    45, 50, 55, 60, 65, 70,  75,  80,
                                    85, 90, 95, 100};
@@ -1237,7 +1211,7 @@ void DESEngine::runExp9_SchedulingEfficiency(const ExperimentConfig &config) {
 }
 
 // ---------------------------------------------------------------------------
-// Experiment 10: Workload Imbalance under Heterogeneous Fog Capability
+// Experiment removed: Heterogeneity (not in paper)
 // ---------------------------------------------------------------------------
 // Exp2's imbalance metric could not distinguish schemes because every fog node
 // was identical and no scheme re-routed: each node's share of the load was the
@@ -1259,110 +1233,5 @@ void DESEngine::runExp9_SchedulingEfficiency(const ExperimentConfig &config) {
 // Metric: capacity-normalized I_W. W_i is a node's load share divided by its
 // capacity share, so 1.0 means "carrying exactly its fair share given its
 // capability" and I_W = 0 is a perfectly capacity-proportional allocation.
-void DESEngine::runExp10_Heterogeneity(const ExperimentConfig &config) {
-  std::cout << "\n=== Experiment 10: Imbalance under Heterogeneous Capability "
-               "===\n";
-
-  const std::vector<double> ratios = {1.0, 2.0, 4.0, 6.0, 8.0, 10.0};
-  const int kFog = 20;
-  const int kSensors = kFog * 100;
-  const int kIters = 10;
-  const int kEpochs = 30;
-  std::string output_dir = config.output_dir + "/exp7_heterogeneity";
-
-  struct Variant {
-    std::string name;
-    bool apply_decision;
-  };
-  const std::vector<Variant> variants = {{"static_assignment", false},
-                                         {"capacity_aware", true}};
-
-  {
-    ExperimentConfig eff = config;
-    eff.num_fog_nodes = kFog;
-    eff.num_sensors = kSensors;
-    eff.num_epochs = kEpochs;
-    eff.failure_rate = 0.0;
-    eff.failure_rate_set = false;
-    auto kv = baseProvenance("heterogeneity imbalance (Exp10)", eff);
-    kv.emplace_back("fog_nodes", std::to_string(kFog));
-    kv.emplace_back("sensors", std::to_string(kSensors));
-    kv.emplace_back("heterogeneity_ratios", "1,2,4,6,8,10");
-    kv.emplace_back("heterogeneity_dimensions",
-                    "queue capacity; processing-latency headroom (inverse of "
-                    "capacity); communication latency (permuted node index, "
-                    "decorrelated from capacity), mean " +
-                        std::to_string(COMM_LATENCY_MEAN_MS) + " ms");
-    kv.emplace_back("iterations_per_point", std::to_string(kIters));
-    kv.emplace_back("variants", "static_assignment,capacity_aware");
-    kv.emplace_back("imbalance_metric",
-                    "capacity-normalized CV (W_i = load_share/capacity_share)");
-    MetricsCollector::writeRunMetadata(output_dir, kv);
-  }
-
-  std::filesystem::create_directories(output_dir);
-  std::ofstream out(output_dir + "/results.csv");
-  if (!out.is_open()) {
-    std::cerr << "[Exp10] ERROR: cannot open " << output_dir << "/results.csv\n";
-    return;
-  }
-  out << "variant,heterogeneity_ratio,workload_imbalance,std_workload_imbalance,"
-         "scheduling_latency_ms,std_scheduling_latency_ms\n";
-  out << std::fixed << std::setprecision(6);
-
-  for (const auto &variant : variants) {
-    std::cout << "  [Variant] " << variant.name << "\n";
-    for (double ratio : ratios) {
-      std::cout << "    [Sweep] heterogeneity_ratio = " << ratio << "...\n";
-      metrics_.reset();
-
-      ExperimentConfig ec = config;
-      ec.num_fog_nodes = kFog;
-      ec.num_sensors = kSensors;
-      ec.num_epochs = kEpochs;
-      ec.failure_rate = 0.0;
-      ec.heterogeneity_ratio = ratio;
-      ec.apply_scheduling_decision = variant.apply_decision;
-
-      dataset_.load(ec.dataset_path, ec.num_sensors, ec.num_fog_nodes);
-      auto epoch_data =
-          dataset_.groupByEpoch(ec.num_sensors, ec.workload_multiplier);
-
-      for (int iter = 0; iter < kIters; ++iter) {
-        std::vector<Sensor> sensors;
-        std::vector<FogNode> fog_nodes;
-        std::vector<uint8_t> fog_aes_key;
-        initializeSystem(ec, sensors, fog_nodes, fog_aes_key);
-
-        std::vector<FogState> ewma_states(ec.num_fog_nodes);
-        std::vector<FeedbackState> feedback_states(ec.num_fog_nodes);
-        std::mt19937 rng(42 + iter);
-
-        for (int e = 0; e < kEpochs; ++e) {
-          auto m = runEpoch(ec, sensors, fog_nodes, fog_aes_key, epoch_data, e,
-                            ewma_states, feedback_states, rng);
-          metrics_.recordEpoch(m);
-        }
-        metrics_.commitRun();
-      }
-
-      {
-        std::ostringstream fname;
-        fname << output_dir << "/epoch_records/" << variant.name << "_ratio"
-              << static_cast<int>(ratio) << ".csv";
-        metrics_.writeEpochRecordsFile(fname.str());
-      }
-      auto avg = metrics_.computeAverages(ratio);
-      out << variant.name << "," << ratio << "," << avg.avg_workload_imbalance
-          << "," << avg.std_workload_imbalance << ","
-          << avg.avg_scheduling_latency << "," << avg.std_scheduling_latency
-          << "\n";
-      out.flush();
-      std::cout << "      I_W = " << avg.avg_workload_imbalance << "\n";
-    }
-  }
-  out.close();
-  std::cout << "[Exp10] Wrote " << output_dir << "/results.csv\n";
-}
 
 } // namespace plosha
