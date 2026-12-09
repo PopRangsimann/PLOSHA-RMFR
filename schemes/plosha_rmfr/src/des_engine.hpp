@@ -55,7 +55,6 @@ private:
                           std::mt19937& rng);
 
     // Experiment runners
-    // removed: runExp3_WorkloadIntensity(const ExperimentConfig& config);
     void runExp3_FailureRate(const ExperimentConfig& config);
     void runExp4_LossExposure(const ExperimentConfig& config);
     void runExp5_RecoveryComm(const ExperimentConfig& config);
@@ -63,7 +62,6 @@ private:
     void runExp1_AblationAggregation(const ExperimentConfig& config);
     void runExp2_SchedulingEfficiency(const ExperimentConfig& config);
     // Exp10: workload imbalance under heterogeneous fog-node capability.
-    // removed: runExp10_Heterogeneity(const ExperimentConfig& config);
 
     // Helper: run a parameter sweep
     struct SweepConfig {
