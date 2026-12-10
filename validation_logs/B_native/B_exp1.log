@@ -1,0 +1,16 @@
+========================================
+  PLOSHA-RMFR DES Benchmark
+========================================
+  Sensors:       1000
+  Fog Nodes:     10
+  Epochs:        1
+  Failure Rate:  0.05
+  Dataset:       ../../../dataset/plosha_dataset.csv
+  Output Dir:    /home/ubuntu/B_out
+========================================
+
+[DES] Generating cryptographic keys...
+[CryptoWrapper] Generating Paillier keypair (2048-bit)... this may take a while
+[CryptoWrapper] Paillier keypair generated (2048-bit)
+[CryptoWrapper] Pre-computing 10000 Paillier blinding factors...
+[CryptoWrapper] Blinding factors ready

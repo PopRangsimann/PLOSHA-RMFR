@@ -1,0 +1,21 @@
+========================================
+  PLOSHA-RMFR DES Benchmark
+========================================
+  Sensors:       1000
+  Fog Nodes:     10
+  Epochs:        1
+  Failure Rate:  0.05
+  Dataset:       ../../../dataset/plosha_dataset.csv
+  Output Dir:    /home/ubuntu/A_unverified
+========================================
+
+[DES] Generating cryptographic keys...
+[CryptoWrapper] Generating Paillier keypair (2048-bit)... this may take a while
+[CryptoWrapper] Paillier keypair generated (2048-bit)
+[CryptoWrapper] Pre-computing 10000 Paillier blinding factors...
+[CryptoWrapper] Blinding factors ready
+[CryptoWrapper] Calibrating β_t with 100 trials (10 warm-up discarded)...
+[CryptoWrapper] β_t calibrated = 0.164427 ms/slot (from 90 trials, 10 warm-up discarded)
+
+=== Experiment 2: Scheduling Efficiency ===
+[Provenance] SEV-SNP: cannot open /dev/sev-guest: Permission denied -> execution_mode=sev-snp-unverified

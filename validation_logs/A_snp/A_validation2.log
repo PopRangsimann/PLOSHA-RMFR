@@ -1,0 +1,67 @@
+### A: exp2 under sudo (stopped once its evidence is written) for cross-process measurement check
+execution_mode: sev-snp
+snp_measurement: 1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b
+snp_policy: 0x2030000
+snp_vmpl: 0
+snp_report_data: b54825eca929265dda427a1679207d8d7df9aa798a542e31be57af4e49104b9889c5f24e9c3a37b05da2456b747acac2a769aba7ca72125a3e8d86b61a24a745
+attestation_latency_us: 7439.79
+### A: test_tee_hardware_snp.sh on exp1 + exp2 (two separate processes)
+========================================
+  T8-SNP: AMD SEV-SNP hardware evidence
+  output_dir : /home/ubuntu/plosha/schemes/plosha_rmfr
+  certs_dir  : /home/ubuntu/plosha/schemes/plosha_rmfr/snp_certs
+  snpguest   : /home/ubuntu/snpguest/target/release/snpguest
+  processor  : milan
+========================================
+
+[setup] tools and certificate chain
+  pass: snpguest: snpguest 0.11.0
+  pass: ARK + ASVK fetched from AMD KDS (milan)
+  pass: VLEK from host: /home/ubuntu/plosha/schemes/plosha_rmfr/snp_certs/vlek.pem
+
+[exp1_ablation_aggregation]
+  pass: (a) execution_mode=sev-snp
+  pass: report size 1184 bytes
+  pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+  pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+  pass: (c) report_data == SHA-512(snp_pubkey.der)
+  pass: (c) snp_pubkey.der parses as a public key
+  pass: metadata snp_measurement matches report
+  pass: metadata snp_report_data matches report
+  pass: metadata snp_vmpl=0 matches report
+  pass: metadata snp_policy=0x2030000 matches report
+  pass: attestation_latency_us=8110.07
+  pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+  pass: (f) git_commit=52690d0 (clean)
+
+[exp2_scheduling_efficiency]
+  pass: (a) execution_mode=sev-snp
+  pass: report size 1184 bytes
+  pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+  pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+  pass: (c) report_data == SHA-512(snp_pubkey.der)
+  pass: (c) snp_pubkey.der parses as a public key
+  pass: metadata snp_measurement matches report
+  pass: metadata snp_report_data matches report
+  pass: metadata snp_vmpl=0 matches report
+  pass: metadata snp_policy=0x2030000 matches report
+  pass: attestation_latency_us=7439.79
+  pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+  pass: (f) git_commit=52690d0 (clean)
+
+[e] launch measurement identical across experiments
+  pass: (e) 2 directories, measurement 1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b
+
+[negative] forged evidence must FAIL
+  -- running checks on the flipped-byte copy (failures expected) --
+  -- running checks on the mismatched-key copy (failures expected) --
+  pass: flipped byte in snp_report.bin is rejected
+  pass: mismatched snp_pubkey.der is rejected
+
+ALL PASSED
+exit=0
+### VMPL: snpguest report --vmpl default and dmesg
+60:    #[arg(short, long, default_value = "1", value_name = "vmpl")]
+61-    pub vmpl: Option<u32>,
+[    4.120439] SEV: SNP running at VMPL0.
+-rw-rw-r-- 1 ubuntu ubuntu 69897 Dec 10 11:05 A_bundle.tgz
