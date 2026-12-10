@@ -132,12 +132,23 @@ def analyse(e, results, out, seed):
         # (and, for Exp4, the fixed-m label).
         ref_key = tuple((c, (full if c == "variant" else ("auto" if c == "fixed_m" else v))) for c, v in key)
         if ref_key not in data:
-            continue
+            # Every compared point has a matched point of the full scheme;
+            # a missing one means the results are incomplete.
+            raise SystemExit(f"[stats] ERROR: no matched {full} point for {lab}")
         ref = data[ref_key]
+        if sorted(runs) != sorted(ref):
+            raise SystemExit(f"[stats] ERROR: run sets differ between {lab} and its {full} reference")
         for m in metrics:
-            common = sorted(r for r in runs if r in ref and m in runs[r] and m in ref[r])
+            in_v = [r for r in runs if m in runs[r]]
+            in_ref = [r for r in ref if m in ref[r]]
+            if not in_v and not in_ref:
+                continue  # metric not defined at this point (e.g. recovery metrics without failures)
+            if sorted(in_v) != sorted(in_ref):
+                raise SystemExit(f"[stats] ERROR: {m} measured in {len(in_v)} runs of {lab} "
+                                 f"but {len(in_ref)} runs of the {full} reference")
+            common = sorted(in_v)
             if len(common) < 2:
-                continue
+                raise SystemExit(f"[stats] ERROR: {m} at {lab}: paired comparison needs >= 2 runs")
             diff = [ref[r][m] - runs[r][m] for r in common]
             if all(abs(x) < 1e-15 for x in diff):
                 p, lo, hi = 1.0, 0.0, 0.0

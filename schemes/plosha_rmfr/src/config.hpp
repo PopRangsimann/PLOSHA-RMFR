@@ -28,6 +28,12 @@ constexpr double HETEROGENEITY_RATIO = 5.0; // max capability ratio 5:1
 // --- Partitioning (tex 3870, 3936) ----------------------------------------
 constexpr int M_MAX = 16;
 constexpr int M_MAX_SENSITIVITY = 20;       // Exp4 extended sweep only
+// Exp6 "additional communication disruptions" (tex 4355-4357): each report's
+// sensor link is down past the recovery deadline with this probability.
+// With 200 reports per domain-epoch (5000 sensors x 2 / 50 domains) about
+// 1 - 0.999^200 = 18% of domain-epochs lose at least one report to it, which
+// is what separates A_service (tau_app < 1) from A_complete.
+constexpr double EXP6_DISRUPTION_PROB = 0.001;
 constexpr int FIXED_M = 8;
 
 // --- Timing model (seconds) -------------------------------------------------
@@ -143,6 +149,7 @@ struct CliOptions {
     int threads = 0;             // 0 = hardware concurrency
     bool smoke = false;          // tiny configuration for tests
     std::string output_dir = "..";
+    std::string calibration_path;  // --calibration FILE (empty: measure at startup)
     std::string dataset_path = "../../../dataset/plosha_dataset.csv";
 };
 

@@ -15,7 +15,11 @@ echo "=========================================="
 echo "[1/6] PLOSHA-RMFR native build..."
 cd "$ROOT_DIR/schemes/plosha_rmfr/src"
 make clean && make
+# Calibration is fixed before evaluation (tex 3874-3878) and is per platform:
+# the runs hard-check that the cost model matches the CPU they spend.
+./plosha_rmfr --calibrate "$SGX_OUTPUT/calibration_native.txt"
 ./plosha_rmfr --experiment all --epochs 30 --dataset "$DATASET_PATH" \
+              --calibration "$SGX_OUTPUT/calibration_native.txt" \
               --output "$SGX_OUTPUT"
 echo "✔ Native run complete."
 
@@ -49,8 +53,9 @@ for d in $PLOSHA_EXP_DIRS; do
   mkdir -p "$SGX_OUTPUT/$d"
 done
 
+gramine-sgx plosha_rmfr --calibrate /output/calibration_sgx.txt
 gramine-sgx plosha_rmfr --experiment all --epochs 30 \
-  --dataset /dataset/plosha_dataset.csv --output /output
+  --dataset /dataset/plosha_dataset.csv --calibration /output/calibration_sgx.txt --output /output
 
 echo "✔ SGX run complete."
 

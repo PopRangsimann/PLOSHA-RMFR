@@ -1,8 +1,10 @@
 #!/bin/bash
 # T11: proves the verification tests are not false positives. Each fault below
 # is planted into a scratch copy of the sources; the named test must then
-# FAIL. A mutation that no longer applies (the code moved) is itself a
-# failure, so this script cannot pass silently after a refactor.
+# FAIL through the named assertion (exit status 1 and a "FAIL [" line that
+# contains the expected text). A crash, a different assertion, or a mutation
+# that no longer applies (the code moved) is itself a failure, so this script
+# cannot pass silently after a refactor.
 set -uo pipefail
 
 TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -14,33 +16,39 @@ FAILURES=0
 PASS() { echo "  pass: $1"; }
 FAIL() { echo "  FAIL: $1" >&2; FAILURES=$((FAILURES + 1)); }
 
-# name | file | perl substitution | test binary
+# name | file | perl substitution | test binary | text of the assertion that must fail
 MUTATIONS=(
-"m* ties toward larger m|phases.cpp|s/partitionObjective\(hi, a, b\) < partitionObjective\(lo, a, b\)/partitionObjective(hi, a, b) <= partitionObjective(lo, a, b)/|test_equations"
-"Risk drops the capacity term|phases.cpp|s/w\.eta1 \* \(1\.0 - cap\)/w.eta1 * cap/|test_equations"
-"FE ignores reliability|phases.cpp|s/h\.W \* h\.Q \* \(1\.0 - h\.Rel\)/h.W * h.Q/|test_equations"
-"AFLTO D has wrong sign for tau_v|phases.cpp|s/\{1, -1, -1, -1, -1, 1\}/{-1, -1, -1, -1, -1, 1}/|test_equations"
-"AFLTO deadband removed|phases.cpp|s/\(std::fabs\(r\.error\) <= p\.epsilon\) \? 0\.0 : r\.error/r.error/|test_equations"
-"projection skips ordering|phases.cpp|s/bool feasible = y\[0\] <= y\[1\] \+ tol && y\[1\] <= y\[2\] \+ tol;/bool feasible = true;/|test_equations"
-"emergency failover obeys cooldown|phases.cpp|s/return rc\.f < b_fail && t < deadline;/return rc.f < b_fail \&\& t < deadline \&\& (t - rc.t_last >= 5.0);/|test_equations"
-"Rel update credits an outage|phases.cpp|s/const double y = outage \? 0\.0/const double y = outage ? 1.0/|test_equations"
-"Paillier reuses one blinding subset|crypto.cpp|s/used\.insert\(idx % P\);/used.insert(static_cast<uint32_t>(used.size()));/|test_crypto"
-"AEAD ignores the AAD on decrypt|crypto.cpp|s/if \(!aad\.empty\(\)\) ok &= EVP_DecryptUpdate/if (false) ok &= EVP_DecryptUpdate/|test_crypto"
-"burst truncated to an integer multiplier|engine.cpp|s/if \(cfg\.burst_from_epoch >= 0 && e >= cfg\.burst_from_epoch\) r \*= cfg\.burst_multiplier;/if (cfg.burst_from_epoch >= 0 \&\& e >= cfg.burst_from_epoch) r *= static_cast<int>(cfg.burst_multiplier);/|test_engine"
-"DMC flag ignored|engine.cpp|s/if \(cfg\.dmc\) \{\n            for \(int k = 0; k < de\.m; \+\+k\) \{/if (true) {\n            for (int k = 0; k < de.m; ++k) {/|test_engine"
-"retransmission flag ignored|engine.cpp|s/if \(!cfg\.retransmission\) return;/if (false) return;/|test_engine"
-"duplicate report included twice|engine.cpp|s/if \(L\.included\[idx\]\) \{\n                audit\.duplicates_rejected\+\+;\n                return \{\};\n            \}//|test_engine"
-"ground truth off by one|engine.cpp|s/if \(inR\[idx\]\) truth \+= de\.rep\[idx\]\.d;/if (inR[idx]) truth += de.rep[idx].d + 1;/|test_engine"
-"Exp3 failures not at mid-epoch|experiments.cpp|s/p\.cfg\.failure_fraction = 0\.5;\n                    p\.labels = \{\{\"scenario\", \"A\"\}, \{\"variant\", v\.name\}, \{\"retransmission\"/p.cfg.failure_fraction = 0.4;\n                    p.labels = {{\"scenario\", \"A\"}, {\"variant\", v.name}, {\"retransmission\"/|test_engine"
-"Exp2 burst at epoch 11|experiments.cpp|s/std::min\(12, o\.epochs - 1\)/std::min(11, o.epochs - 1)/|test_engine"
-"Exp1 Fixed-DMC without DMC|experiments.cpp|s/\{\"fixed_dmc\", SlotPolicy::Fixed, FIXED_M, true\},\n    \{\"full_plosha\"/{\"fixed_dmc\", SlotPolicy::Fixed, FIXED_M, false},\n    {\"full_plosha\"/|test_engine"
+"m* ties toward larger m|phases.cpp|s/partitionObjective\(hi, a, b\) < partitionObjective\(lo, a, b\)/partitionObjective(hi, a, b) <= partitionObjective(lo, a, b)/|test_equations|tie resolved toward smaller m"
+"Risk drops the capacity term|phases.cpp|s/w\.eta1 \* \(1\.0 - cap\)/w.eta1 * cap/|test_equations|Risk (|"
+"FE ignores reliability|phases.cpp|s/h\.W \* h\.Q \* \(1\.0 - h\.Rel\)/h.W * h.Q/|test_equations|FE (|"
+"AFLTO D has wrong sign for tau_v|phases.cpp|s/\{1, -1, -1, -1, -1, 1\}/{-1, -1, -1, -1, -1, 1}/|test_equations|moves by D mu e (interior)"
+"AFLTO deadband removed|phases.cpp|s/\(std::fabs\(r\.error\) <= p\.epsilon\) \? 0\.0 : r\.error/r.error/|test_equations|deadband zeroes small errors"
+"projection skips ordering|phases.cpp|s/bool feasible = y\[0\] <= y\[1\] \+ tol && y\[1\] <= y\[2\] \+ tol;/bool feasible = true;/|test_equations|no sampled feasible point is closer than the projection"
+"emergency failover obeys cooldown|phases.cpp|s/return rc\.f < b_fail && t < deadline;/return rc.f < b_fail \&\& t < deadline \&\& (t - rc.t_last >= 5.0);/|test_equations|emergency bypasses cooldown and active flag"
+"Rel update credits an outage|phases.cpp|s/const double y = outage \? 0\.0/const double y = outage ? 1.0/|test_equations|outage -> Y = 0"
+"Paillier reuses one blinding subset|crypto.cpp|s/used\.insert\(idx % P\);/used.insert(static_cast<uint32_t>(used.size()));/|test_crypto|encryptions of 42 are pairwise distinct"
+"AEAD ignores the AAD on decrypt|crypto.cpp|s/if \(!aad\.empty\(\)\) ok &= EVP_DecryptUpdate/if (false) ok &= EVP_DecryptUpdate/|test_crypto|decrypts with the right key, nonce, AAD"
+"burst truncated to an integer multiplier|engine.cpp|s/if \(cfg\.burst_from_epoch >= 0 && e >= cfg\.burst_from_epoch\) r \*= cfg\.burst_multiplier;/if (cfg.burst_from_epoch >= 0 \&\& e >= cfg.burst_from_epoch) r *= static_cast<int>(cfg.burst_multiplier);/|test_engine|burst x1.5 gives 3 reports per sensor"
+"DMC flag ignored|engine.cpp|s/if \(cfg\.dmc\) \{\n            for \(int k = 0; k < de\.m; \+\+k\) \{/if (true) {\n            for (int k = 0; k < de.m; ++k) {/|test_engine|G_reuse = 0 without DMC"
+"retransmission flag ignored|engine.cpp|s/if \(!cfg\.retransmission\) return;/if (false) return;/|test_engine|recovery target missed every time"
+"duplicate report included twice|engine.cpp|s/if \(L\.included\[idx\]\) \{\n                audit\.duplicates_rejected\+\+;\n                return \{\};\n            \}//|test_engine|all reports recovered (retransmission on)"
+"ground truth off by one|engine.cpp|s/if \(inR\[idx\]\) truth \+= de\.rep\[idx\]\.d;/if (inR[idx]) truth += de.rep[idx].d + 1;/|test_engine|E_sum = 0 for all aggregates"
+"Exp3 failures not at mid-epoch|experiments.cpp|s/p\.cfg\.failure_fraction = 0\.5;\n                    p\.labels = \{\{\"scenario\", \"A\"\}, \{\"variant\", v\.name\}, \{\"retransmission\"/p.cfg.failure_fraction = 0.4;\n                    p.labels = {{\"scenario\", \"A\"}, {\"variant\", v.name}, {\"retransmission\"/|test_engine|Exp3 A 5000/50 at mid-epoch"
+"Exp2 burst at epoch 11|experiments.cpp|s/std::min\(12, o\.epochs - 1\)/std::min(11, o.epochs - 1)/|test_engine|Exp2 50% burst from epoch 12"
+"Exp1 Fixed-DMC without DMC|experiments.cpp|s/\{\"fixed_dmc\", SlotPolicy::Fixed, FIXED_M, true\},\n    \{\"full_plosha\"/{\"fixed_dmc\", SlotPolicy::Fixed, FIXED_M, false},\n    {\"full_plosha\"/|test_engine|Exp1 fixed_dmc DMC flag"
+"clock reads live CPU time|engine.cpp|s/return t_model->ms\(threadOps\(\) - o0\);/return t_model->ms(threadOps() - o0) * (1.0 + 1e-3 * std::fmod(threadCpuMs(), 1.0));/|test_engine|every epoch metric bit-identical"
+"route-update race: in-flight reports not resent|engine.cpp|s/const double arrival = now \+ NET_KRM_S;/const double arrival = now;/|test_engine|every report lost at a crashed writer was resent"
+"owner outages not classified|engine.cpp|s/f\.owner = de\.owner == j;/f.owner = false;/|test_engine|owner outages recorded"
+"rejections at reassigned slots counted as unexplained|engine.cpp|s/if \(!de\.writer_changed\[r\.k\] && !lost_state\)/if (!lost_state)/|test_engine|every rejected report is at a restarted node or a reassigned slot"
+"calibration reader accepts invalid costs|engine.cpp|s/    if \(!c\.model\.valid\(\)\) throw std::runtime_error\(.calibration: invalid cost model.\);\n//|test_engine|zero primitive cost is rejected"
+"oracle costs each m with its own run's Risk|experiments.cpp|s/const double j = f\.c_cp \+ policy\.risk \* f\.c_rec;/const double j = f.c_cp + f.risk * f.c_rec;/|test_engine|oracle picks argmin over m in [1, 16] with the policy's Risk"
 )
 
 echo "========================================"
 echo "  T11: planted faults must be detected"
 echo "========================================"
 for entry in "${MUTATIONS[@]}"; do
-    IFS='|' read -r name file subst test <<< "$entry"
+    IFS='|' read -r name file subst test expect <<< "$entry"
     rm -rf -- "$WORK/src"
     mkdir -p "$WORK/src/tests"
     cp "$SRC_DIR"/*.cpp "$SRC_DIR"/*.hpp "$WORK/src/"
@@ -58,10 +66,20 @@ for entry in "${MUTATIONS[@]}"; do
         continue
     fi
     # Tests read the dataset relative to the real tests directory.
-    if (cd "$TESTS_DIR" && "$WORK/src/tests/$test" >"$WORK/run.log" 2>&1); then
+    (cd "$TESTS_DIR" && "$WORK/src/tests/$test" >"$WORK/run.log" 2>&1)
+    status=$?
+    if [ "$status" -eq 0 ]; then
         FAIL "$test PASSED with planted fault: $name"
+    elif [ "$status" -ne 1 ]; then
+        FAIL "$test crashed (exit $status) instead of failing an assertion: $name"
+        tail -5 "$WORK/run.log" >&2
+    elif [ -z "$expect" ]; then
+        FAIL "no expected assertion listed for: $name"
+    elif ! grep -F 'FAIL [' "$WORK/run.log" | grep -qF -- "$expect"; then
+        FAIL "$test failed, but not through \"$expect\": $name"
+        grep -F 'FAIL [' "$WORK/run.log" | head -3 >&2
     else
-        PASS "$test detects: $name ($(grep -c 'FAIL \[' "$WORK/run.log") assertion(s) failed)"
+        PASS "$test detects: $name (\"$expect\"; $(grep -c 'FAIL \[' "$WORK/run.log") assertion(s) failed)"
     fi
 done
 
