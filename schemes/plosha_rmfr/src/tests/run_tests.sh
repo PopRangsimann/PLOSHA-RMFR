@@ -89,6 +89,9 @@ if [ "$MODE" != "--sgx-only" ] && [ "$MODE" != "--snp-only" ]; then
 
     run_test "T12: Same seed and calibration give identical result files on 1 or 3 threads" \
         "bash test_reproducible_outputs.sh"
+
+    run_test "T13: SEV-SNP tooling self-test (manifest, checks, runner)" \
+        "bash test_snp_selftest.sh"
 fi
 
 # ---------------------------------------------------------

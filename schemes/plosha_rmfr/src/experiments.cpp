@@ -622,6 +622,9 @@ void runExperiment(int e, const CliOptions& o, const SharedContext& ctx) {
         MetricsCollector::writeResultsFile(dir + "/" + s.file, s.metrics, rows);
     }
     if (e == 4 && o.variant.empty()) writeExp4Gap(dir, pts, inst, o.runs);
+    audit_f.close();
+    epochs_f.close();
+    if (!audit_f || !epochs_f) throw std::runtime_error("cannot finish writing " + dir);
 
     // dir receives the TEE evidence files (snp_report.bin, snp_pubkey.der) on
     // an SEV-SNP guest; see detectExecutionMode().
@@ -651,6 +654,8 @@ void runExperiment(int e, const CliOptions& o, const SharedContext& ctx) {
                                     " T_COOL=" + num(T_COOL_S));
     kv.emplace_back("attestation_key_der", hex(attestationKeyDER()));
     MetricsCollector::writeRunMetadata(dir, kv);
+    // Every output is complete: hash and sign them with the attestation key.
+    writeResultsManifest(dir);
 }
 
 }  // namespace plosha

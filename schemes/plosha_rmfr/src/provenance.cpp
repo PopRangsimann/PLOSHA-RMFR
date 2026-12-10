@@ -2,6 +2,7 @@
 #include "crypto.hpp"
 #include "sev_snp_attest.hpp"
 
+#include <algorithm>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -29,6 +30,15 @@ void writeBinary(const std::string& path, const std::vector<uint8_t>& bytes) {
   f.write(reinterpret_cast<const char*>(bytes.data()),
           static_cast<std::streamsize>(bytes.size()));
   if (!f) throw std::runtime_error("cannot write " + path);
+}
+
+std::vector<uint8_t> readBinary(const std::string& path) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f.is_open()) throw std::runtime_error("cannot open " + path);
+  std::vector<uint8_t> out((std::istreambuf_iterator<char>(f)),
+                           std::istreambuf_iterator<char>());
+  if (f.bad()) throw std::runtime_error("cannot read " + path);
+  return out;
 }
 
 } // namespace
@@ -111,6 +121,28 @@ Provenance baseProvenance(const std::string& experiment,
   kv.emplace_back("dataset", options.dataset_path);
   kv.emplace_back("paillier_key_bits", std::to_string(PAILLIER_KEY_BITS));
   return kv;
+}
+
+void writeResultsManifest(const std::string& dir) {
+  namespace fs = std::filesystem;
+  std::vector<std::string> files;
+  for (const auto& e : fs::recursive_directory_iterator(dir)) {
+    if (!e.is_regular_file()) continue;
+    const std::string rel = fs::relative(e.path(), dir).generic_string();
+    if (rel == kResultsManifest || rel == kResultsManifestSig) continue;
+    files.push_back(rel);
+  }
+  std::sort(files.begin(), files.end());
+  if (files.empty()) throw std::runtime_error("results manifest: no files in " + dir);
+
+  std::string manifest;
+  for (const auto& rel : files) {
+    const auto h = sha256(readBinary(dir + "/" + rel));
+    manifest += toHex(h.data(), h.size()) + "  " + rel + "\n";
+  }
+  const std::vector<uint8_t> bytes(manifest.begin(), manifest.end());
+  writeBinary(dir + "/" + kResultsManifest, bytes);
+  writeBinary(dir + "/" + kResultsManifestSig, attestationKey().sign(bytes));
 }
 
 } // namespace plosha

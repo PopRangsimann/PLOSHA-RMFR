@@ -1,0 +1,301 @@
+#!/bin/bash
+# T13: SEV-SNP tooling self-test. Runs on any Linux host (no SEV-SNP, no SGX)
+# and proves that the SNP runner and checks are consistent and that the
+# checks are not false positives. Hard checks only: any failure exits 1.
+#
+#   [1] run_benchmark_snp.sh runs the baselines exactly as run_benchmark.sh
+#       (byte-identical block), and every script maps the six experiments to
+#       the same directories as experimentDir() in experiments.cpp
+#   [2] run_benchmark_snp.sh rejects bad options and the retired EPOCHS /
+#       EXPERIMENTS variables before it builds or runs anything
+#   [3] the real plosha_rmfr binary (--smoke, native) writes
+#       results_manifest.txt + .sig signed by the key recorded as
+#       attestation_key_der, and tampering with its output is detected
+#   [4] test_tee_hardware_snp.sh, driven by a synthetic SEV-SNP evidence set
+#       and a stand-in snpguest (TEST DOUBLE: it only accepts reports listed
+#       as genuine; the real AMD signature check runs on the SNP instance),
+#       PASSES on consistent evidence, runs all its negative self-tests, and
+#       FAILS on native output and on a measurement other than the expected
+#       one
+set -uo pipefail
+
+TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
+SRC_DIR="$(cd "$TESTS_DIR/.." && pwd)"
+ROOT_DIR="$(cd "$TESTS_DIR/../../../.." && pwd)"
+SNP_TEST="$TESTS_DIR/test_tee_hardware_snp.sh"
+WORK="$(mktemp -d)"
+trap 'rm -rf -- "$WORK"' EXIT
+
+FAILURES=0
+PASS() { echo "  pass: $1"; }
+FAIL() { echo "  FAIL: $1" >&2; FAILURES=$((FAILURES + 1)); }
+meta() { grep "^$2:" "$1" 2>/dev/null | head -1 | cut -d' ' -f2-; }
+
+SIX="exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness"
+
+echo "========================================"
+echo "  T13: SEV-SNP tooling self-test"
+echo "========================================"
+
+# ---------------------------------------------------------
+echo ""
+echo "[1] runner consistency"
+# ---------------------------------------------------------
+block() { sed -n '/^# 2\. Fault-Tolerant Workflow/,/^python3 generate_plots\.py/p' "$1"; }
+A_BLOCK=$(block "$ROOT_DIR/run_benchmark.sh")
+B_BLOCK=$(block "$ROOT_DIR/run_benchmark_snp.sh")
+if [ "$(echo "$A_BLOCK" | grep -c .)" -lt 50 ]; then
+    FAIL "baseline block of run_benchmark.sh not found (markers moved?)"
+elif [ "$A_BLOCK" = "$B_BLOCK" ]; then
+    PASS "baseline block identical to run_benchmark.sh ($(echo "$A_BLOCK" | wc -l) lines)"
+else
+    FAIL "baseline block differs from run_benchmark.sh:"
+    diff <(echo "$A_BLOCK") <(echo "$B_BLOCK") >&2
+fi
+# Planted fault: a one-character change to the copy must be seen.
+MUT=$(echo "$B_BLOCK" | sed '0,/--experiment all/s//--experiment al/')
+[ "$MUT" != "$A_BLOCK" ] && PASS "planted change in the baseline block is detected" \
+    || FAIL "planted change in the baseline block was not detected"
+
+CPP_DIRS=$(sed -n '/^std::string experimentDir(int e)/,/^}/p' "$SRC_DIR/experiments.cpp" \
+           | grep -o 'return "exp[0-9]_[a-z]*"' | cut -d'"' -f2 | tr '\n' ' ')
+SNP_DIRS=$(for e in 1 2 3 4 5 6; do
+    bash -c "$(sed -n '/^exp_dir() {/,/^}/p' "$ROOT_DIR/run_benchmark_snp.sh"); exp_dir $e"
+done | tr '\n' ' ')
+RB_DIRS=$(grep -m1 '^PLOSHA_EXP_DIRS=' "$ROOT_DIR/run_benchmark.sh" | cut -d'"' -f2)
+DEF_SGX=$(grep -m1 '^SGX_DIRS=' "$TESTS_DIR/test_sgx_provenance.sh" | sed 's/.*:-\(.*\)}"$/\1/')
+DEF_SNP=$(grep -m1 '^EXP_DIRS=' "$SNP_TEST" | sed 's/.*:-\(.*\)}"$/\1/')
+DEF_VER=$(grep -m1 '^EXP_DIRS=' "$ROOT_DIR/aws/verify_full_run.sh" | sed 's/.*:-\(.*\)}"$/\1/')
+for pair in "experiments.cpp experimentDir()|$CPP_DIRS" "run_benchmark_snp.sh exp_dir()|$SNP_DIRS" \
+            "run_benchmark.sh PLOSHA_EXP_DIRS|$RB_DIRS" "test_sgx_provenance.sh default|$DEF_SGX" \
+            "test_tee_hardware_snp.sh default|$DEF_SNP" "aws/verify_full_run.sh default|$DEF_VER"; do
+    name=${pair%%|*}; val=$(echo ${pair#*|})
+    [ "$val" = "$SIX" ] && PASS "$name = $SIX" || FAIL "$name = '$val' (expected '$SIX')"
+done
+
+# ---------------------------------------------------------
+echo ""
+echo "[2] run_benchmark_snp.sh rejects bad input before building"
+# ---------------------------------------------------------
+reject() {  # reject <description> <env...> -- <args...>
+    local desc=$1; shift
+    local envs=(); while [ "$1" != "--" ]; do envs+=("$1"); shift; done; shift
+    local out rc
+    out=$(cd "$WORK" && env MODE=native RUN_BASELINES=0 "${envs[@]}" \
+          bash "$ROOT_DIR/run_benchmark_snp.sh" "$@" 2>&1); rc=$?
+    if [ $rc -ne 0 ] && echo "$out" | grep -q '^ERROR:' && ! echo "$out" | grep -q 'PLOSHA-RMFR build'; then
+        PASS "$desc -> $(echo "$out" | grep -m1 '^ERROR:')"
+    else
+        FAIL "$desc was not rejected up front (rc=$rc): $(echo "$out" | head -3 | tr '\n' ' ')"
+    fi
+}
+reject "--experiment 7"          -- --experiment 7
+reject "--experiment 0"          -- --experiment 0
+reject "--runs 0"                -- --runs 0
+reject "--epochs abc"            -- --epochs abc
+reject "--threads without value" -- --threads
+reject "unknown --foo"           -- --foo
+reject "retired EPOCHS=5"        EPOCHS=5 --
+reject "retired EXPERIMENTS=1"   EXPERIMENTS=1 --
+reject "MODE=sgx"                MODE=sgx --
+if out=$(cd "$WORK" && bash "$ROOT_DIR/run_benchmark_snp.sh" --help 2>&1) && echo "$out" | grep -q -- '--experiment <1-6|all>'; then
+    PASS "--help documents --experiment <1-6|all>"
+else
+    FAIL "--help did not print the usage"
+fi
+
+# ---------------------------------------------------------
+echo ""
+echo "[3] real binary: signed results manifest"
+# ---------------------------------------------------------
+NATIVE="$WORK/native"
+if ! (cd "$SRC_DIR" && make -s >/dev/null); then
+    FAIL "plosha_rmfr build failed"
+elif ! "$SRC_DIR/plosha_rmfr" --experiment 2 --smoke --runs 1 --epochs 3 --threads 2 \
+        --dataset "$ROOT_DIR/dataset/plosha_dataset.csv" --output "$NATIVE" > "$WORK/run.log" 2>&1; then
+    FAIL "plosha_rmfr --experiment 2 --smoke failed: $(tail -3 "$WORK/run.log" | tr '\n' ' ')"
+fi
+D="$NATIVE/exp2_scheduling"
+check_manifest() {  # check_manifest <dir> <pubkey.der>; prints the failed parts
+    local d=$1 key=$2 bad=""
+    openssl dgst -sha256 -verify "$key" -keyform DER -signature "$d/results_manifest.sig" \
+        "$d/results_manifest.txt" >/dev/null 2>&1 || bad="$bad signature"
+    (cd "$d" && sha256sum -c --strict --quiet results_manifest.txt >/dev/null 2>&1) || bad="$bad hashes"
+    local extra
+    extra=$(LC_ALL=C comm -13 <(cut -c67- "$d/results_manifest.txt" | LC_ALL=C sort) \
+        <(cd "$d" && find . -type f ! -name 'results_manifest.*' | sed 's|^\./||' | LC_ALL=C sort))
+    [ -z "$extra" ] || bad="$bad unlisted"
+    echo "$bad"
+}
+if [ -s "$D/run_metadata.txt" ]; then
+    MODE=$(meta "$D/run_metadata.txt" execution_mode)
+    [ "$MODE" = "native" ] && PASS "execution_mode=native" || FAIL "execution_mode='$MODE' (expected native)"
+    N_EVID=$(find "$NATIVE" -name 'snp_*' | wc -l)
+    [ "$N_EVID" -eq 0 ] && PASS "no SNP evidence files in native output" || FAIL "$N_EVID SNP evidence files in native output"
+    meta "$D/run_metadata.txt" attestation_key_der | xxd -r -p > "$WORK/attkey.der"
+    if openssl pkey -pubin -inform DER -in "$WORK/attkey.der" -noout 2>/dev/null; then
+        PASS "attestation_key_der parses as a public key"
+    else
+        FAIL "attestation_key_der is not a DER public key"
+    fi
+    for f in results.csv run_metadata.txt epoch_records.csv audit.csv; do
+        grep -q "  $f\$" "$D/results_manifest.txt" 2>/dev/null && PASS "manifest lists $f" \
+            || FAIL "manifest does not list $f"
+    done
+    R=$(check_manifest "$D" "$WORK/attkey.der")
+    [ -z "$R" ] && PASS "manifest signature, hashes and file list verify with attestation_key_der" \
+        || FAIL "genuine output fails manifest checks:$R"
+
+    # Negatives on copies of the real output.
+    neg() {  # neg <desc> <expected failure> <dir>
+        local r; r=$(check_manifest "$3" "$WORK/attkey.der")
+        [[ " $r " == *" $2 "* ]] && PASS "$1 is detected ($2)" || FAIL "$1 not detected (got:${r:- none})"
+    }
+    cp -r "$D" "$WORK/n1"; sed -i '2s/^./X/' "$WORK/n1/results.csv"; neg "edited results.csv" hashes "$WORK/n1"
+    cp -r "$D" "$WORK/n2"; echo x > "$WORK/n2/extra.csv"; neg "unlisted file" unlisted "$WORK/n2"
+    cp -r "$D" "$WORK/n3"; echo "planted" >> "$WORK/n3/results.csv"
+    (cd "$WORK/n3" && grep -v '  results.csv$' results_manifest.txt > m && sha256sum results.csv >> m && mv m results_manifest.txt)
+    neg "re-hashed manifest without re-signing" signature "$WORK/n3"
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/null \
+        | openssl pkey -pubout -outform DER -out "$WORK/otherkey.der" 2>/dev/null
+    R=$(check_manifest "$D" "$WORK/otherkey.der")
+    [[ " $R " == *" signature "* ]] && PASS "signature does not verify with an unrelated key" \
+        || FAIL "signature verified with an unrelated key"
+else
+    FAIL "no run_metadata.txt in $D"
+fi
+
+# Planted faults in the C++ manifest writer: a scratch build that leaves a
+# file out, and one that signs with a key other than attestationKey(), must
+# each be caught. A substitution that no longer applies is itself a failure.
+plant() {  # plant <desc> <perl substitution> <expected failure>
+    local w="$WORK/plant_$4"
+    mkdir -p "$w"; cp "$SRC_DIR"/*.cpp "$SRC_DIR"/*.hpp "$SRC_DIR/Makefile" "$w/"
+    perl -0pi -e "$2" "$w/provenance.cpp"
+    if cmp -s "$SRC_DIR/provenance.cpp" "$w/provenance.cpp"; then
+        FAIL "planted fault '$1' no longer applies to provenance.cpp"; return
+    fi
+    if ! (cd "$w" && make -s GIT_COMMIT=planted >/dev/null 2>&1); then
+        FAIL "planted fault '$1' does not compile"; return
+    fi
+    "$w/plosha_rmfr" --experiment 2 --smoke --runs 1 --epochs 3 --threads 2 \
+        --dataset "$ROOT_DIR/dataset/plosha_dataset.csv" --output "$w/out" >/dev/null 2>&1 \
+        || { FAIL "planted build '$1' did not run"; return; }
+    local pd="$w/out/exp2_scheduling"
+    meta "$pd/run_metadata.txt" attestation_key_der | xxd -r -p > "$w/key.der"
+    local r; r=$(check_manifest "$pd" "$w/key.der")
+    [[ " $r " == *" $3 "* ]] && PASS "planted fault '$1' is detected ($3)" \
+        || FAIL "planted fault '$1' not detected (got:${r:- none})"
+}
+plant "manifest omits results.csv" \
+    's/if \(rel == kResultsManifest \|\| rel == kResultsManifestSig\) continue;/if (rel == kResultsManifest || rel == kResultsManifestSig || rel == "results.csv") continue;/' \
+    unlisted 1
+plant "manifest signed with another key" \
+    's/attestationKey\(\)\.sign\(bytes\)/SigningKey().sign(bytes)/' \
+    signature 2
+
+# ---------------------------------------------------------
+echo ""
+echo "[4] test_tee_hardware_snp.sh on synthetic SEV-SNP evidence"
+# ---------------------------------------------------------
+# Stand-in snpguest (TEST DOUBLE). verify attestation accepts only reports
+# whose SHA-256 is listed in $FAKE_GENUINE, so a changed report is rejected
+# the way the real AMD signature check rejects it.
+FAKEBIN="$WORK/fakebin"; mkdir -p "$FAKEBIN"
+export FAKE_GENUINE="$WORK/genuine_reports.txt"; : > "$FAKE_GENUINE"
+cat > "$FAKEBIN/snpguest" <<'FAKE'
+#!/bin/bash
+case "$1 $2" in
+  "--version "*) echo "snpguest TEST-DOUBLE" ;;
+  "fetch ca") echo ark > "$4/ark.pem"; echo asvk > "$4/asvk.pem" ;;
+  "verify certs") echo "certs ok (test double)" ;;
+  "verify attestation")
+     h=$(sha256sum "$4" | cut -c1-64)
+     grep -qx "$h" "$FAKE_GENUINE" && echo "report ok (test double)" || { echo "report signature invalid" >&2; exit 1; } ;;
+  *) echo "unsupported: $*" >&2; exit 2 ;;
+esac
+FAKE
+chmod +x "$FAKEBIN/snpguest"
+
+MEAS=$(openssl rand -hex 48)
+SYN="$WORK/syn"; mkdir -p "$SYN/snp_certs"; echo vlek > "$SYN/snp_certs/vlek.pem"
+printf '# synthetic\nmeasurement: %s\n' "$MEAS" > "$WORK/expected.txt"
+
+make_snp_dir() {  # make_snp_dir <native exp dir> <dest>: synthetic SNP evidence
+    local src=$1 d=$2
+    cp -r "$src" "$d"; rm -f "$d/results_manifest.txt" "$d/results_manifest.sig"
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$WORK/priv.pem" 2>/dev/null
+    openssl pkey -in "$WORK/priv.pem" -pubout -outform DER -out "$d/snp_pubkey.der" 2>/dev/null
+    local rd; rd=$(openssl dgst -sha512 -binary "$d/snp_pubkey.der" | xxd -p | tr -d '\n')
+    perl -e '
+        my ($rd, $meas) = @ARGV;
+        my $r = "\0" x 1184;
+        substr($r, 8, 8)   = pack("Q<", 0x30000);      # policy, DEBUG bit 19 clear
+        substr($r, 48, 4)  = pack("L<", 0);            # VMPL 0
+        substr($r, 80, 64) = pack("H*", $rd);          # report_data
+        substr($r, 144, 48) = pack("H*", $meas);       # measurement
+        binmode STDOUT; print $r;' "$rd" "$MEAS" > "$d/snp_report.bin"
+    sha256sum "$d/snp_report.bin" | cut -c1-64 >> "$FAKE_GENUINE"
+    local keyhex; keyhex=$(xxd -p "$d/snp_pubkey.der" | tr -d '\n')
+    sed -i -e 's/^execution_mode: .*/execution_mode: sev-snp/' \
+           -e "s/^attestation_key_der: .*/attestation_key_der: $keyhex/" \
+           -e 's/^git_commit: .*/git_commit: 0123abc/' "$d/run_metadata.txt"
+    cat >> "$d/run_metadata.txt" <<META
+snp_measurement: $MEAS
+snp_policy: 0x30000
+snp_vmpl: 0
+snp_report_data: $rd
+attestation_latency_us: 1234.5
+META
+    (cd "$d" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > "$WORK/m.txt" \
+        && mv "$WORK/m.txt" results_manifest.txt)
+    openssl dgst -sha256 -sign "$WORK/priv.pem" -out "$d/results_manifest.sig" "$d/results_manifest.txt"
+}
+
+run_snp_test() {  # run_snp_test <output dir> <expected file> <log>; returns its exit code
+    PATH="$FAKEBIN:$PATH" SNPGUEST="$FAKEBIN/snpguest" PLOSHA_EXP_DIRS=exp2_scheduling \
+        SNP_CERTS_DIR="$SYN/snp_certs" EXPECTED_MEASUREMENT_FILE="$2" \
+        bash "$SNP_TEST" "$1" > "$3" 2>&1
+}
+
+if [ -d "$D" ]; then
+    make_snp_dir "$D" "$SYN/exp2_scheduling"
+    if run_snp_test "$SYN" "$WORK/expected.txt" "$WORK/syn.log"; then
+        PASS "consistent synthetic evidence: test_tee_hardware_snp.sh exits 0"
+    else
+        FAIL "consistent synthetic evidence rejected:"; grep 'FAIL' "$WORK/syn.log" >&2
+    fi
+    for c in "(g) snp_pubkey.der == attestation_key_der" "(h) results_manifest.sig verifies" \
+             "(h) every listed hash matches" "(h) no unlisted files" "(i) measurement == expected" \
+             "flipped byte in snp_report.bin is rejected" "mismatched snp_pubkey.der is rejected" \
+             "mismatched attestation_key_der in run_metadata.txt is rejected" \
+             "changed byte in a results file is rejected" "unlisted file in the experiment directory is rejected" \
+             "re-hashed manifest without a new signature is rejected" \
+             "measurement different from the expected value is rejected"; do
+        grep -qF "pass: $c" "$WORK/syn.log" && PASS "snp test reports: $c" || FAIL "snp test did not report: $c"
+    done
+
+    # Same evidence, different expected measurement -> must FAIL on (i).
+    printf 'measurement: %s\n' "$(openssl rand -hex 48)" > "$WORK/expected_other.txt"
+    if run_snp_test "$SYN" "$WORK/expected_other.txt" "$WORK/syn_other.log"; then
+        FAIL "evidence passed against a different expected measurement"
+    elif grep -q 'FAIL: (i) measurement' "$WORK/syn_other.log"; then
+        PASS "different expected measurement -> exit 1 with (i) failure"
+    else
+        FAIL "different expected measurement failed, but not on check (i)"
+    fi
+
+    # Native output (no evidence) -> must FAIL.
+    mkdir -p "$WORK/nat/snp_certs"; cp -r "$D" "$WORK/nat/"; echo vlek > "$WORK/nat/snp_certs/vlek.pem"
+    if run_snp_test "$WORK/nat" "$WORK/expected.txt" "$WORK/nat.log"; then
+        FAIL "native output passed test_tee_hardware_snp.sh"
+    else
+        PASS "native output -> test_tee_hardware_snp.sh exits 1 ($(grep -m1 'FAIL:' "$WORK/nat.log" | sed 's/^ *//'))"
+    fi
+else
+    FAIL "no native output to build synthetic evidence from"
+fi
+
+echo ""
+if [ "$FAILURES" -eq 0 ]; then echo "ALL PASSED"; exit 0; fi
+echo "FAIL — $FAILURES failure(s)"; exit 1

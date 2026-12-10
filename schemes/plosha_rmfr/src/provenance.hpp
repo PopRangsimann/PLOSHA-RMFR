@@ -34,6 +34,20 @@ Provenance baseProvenance(const std::string& experiment,
                           const CliOptions& options,
                           const std::string& exp_dir);
 
+// Names of the files writeResultsManifest() creates.
+constexpr const char* kResultsManifest = "results_manifest.txt";
+constexpr const char* kResultsManifestSig = "results_manifest.sig";
+
+// Ties an experiment's outputs to the attested key. Writes
+// <dir>/results_manifest.txt with one "<sha256-hex>  <relative path>" line
+// (sha256sum format) per regular file under dir, recursively and sorted,
+// except the manifest and its signature; then signs the manifest bytes with
+// the private key behind crypto.hpp attestationKeyDER() (ECDSA P-256 over
+// SHA-256, DER) into <dir>/results_manifest.sig. On an SEV-SNP run that key
+// is the one report_data binds, so the signature shows the results were
+// produced by the attested process. Call it after every output is closed.
+void writeResultsManifest(const std::string& dir);
+
 } // namespace plosha
 
 #endif // PLOSHA_PROVENANCE_HPP

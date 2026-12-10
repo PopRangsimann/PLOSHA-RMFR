@@ -116,7 +116,8 @@ cmd_launch() {
   [ -z "$(live_instances)" ] || die "instances tagged $TAG_KEY=$TAG_VALUE already exist; run status or cleanup"
 
   commit=$(git -C "$REPO" rev-parse --verify "${commit:-HEAD}^{commit}") || die "unknown commit"
-  for f in run_benchmark_snp.sh aws/verify_full_run.sh schemes/plosha_rmfr/src/tests/test_tee_hardware_snp.sh; do
+  for f in run_benchmark_snp.sh aws/verify_full_run.sh aws/expected_measurement.txt \
+           schemes/plosha_rmfr/src/tests/test_tee_hardware_snp.sh; do
     git -C "$REPO" cat-file -e "$commit:$f" 2>/dev/null || die "commit $commit has no $f"
   done
 

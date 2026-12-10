@@ -15,10 +15,18 @@
 #   (g) snp_pubkey.der is byte-identical to attestation_key_der in
 #       run_metadata.txt, i.e. the report binds the process attestation key
 #       (crypto.hpp attestationKeyDER()) that the experiment recorded
-# Then a negative self-test: a copy with one flipped byte in snp_report.bin, a
-# copy with a different public key, and a copy whose run_metadata.txt records a
-# different attestation_key_der must all FAIL, so the checks above are shown
-# to reject forged evidence (no false positives).
+#   (h) results_manifest.sig verifies over results_manifest.txt with
+#       snp_pubkey.der, every hash in the manifest matches its file, and every
+#       file in the directory (except the manifest and its signature) is listed:
+#       the results were written by the attested process and not changed since
+#   (i) the launch measurement equals the expected value in
+#       aws/expected_measurement.txt
+# Then a negative self-test: copies with one flipped byte in snp_report.bin, a
+# different public key, a different attestation_key_der in run_metadata.txt,
+# one changed byte in a results file, an extra unlisted file, a manifest whose
+# hashes were updated without re-signing, and a different expected
+# measurement must each FAIL, so the checks above are shown to reject forged
+# evidence (no false positives).
 #
 # Usage: test_tee_hardware_snp.sh [output_dir]
 #   output_dir defaults to the plosha_rmfr results root.
@@ -30,6 +38,8 @@
 #                  (default: <output_dir>/snp_certs)
 #   PLOSHA_EXP_DIRS  experiment directories to check (default: all six paper
 #                    experiments; same variable as run_benchmark.sh)
+#   EXPECTED_MEASUREMENT_FILE  file with a "measurement: <96 hex>" line
+#                    (default: <repo>/aws/expected_measurement.txt)
 set -uo pipefail
 
 FAILURES=0
@@ -41,6 +51,9 @@ OUTPUT_DIR="${1:-$(cd "$TESTS_DIR/../.." && pwd)}"
 SNP_PROCESSOR="${SNP_PROCESSOR:-milan}"
 SNP_CERTS_DIR="${SNP_CERTS_DIR:-$OUTPUT_DIR/snp_certs}"
 EXP_DIRS="${PLOSHA_EXP_DIRS:-exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness}"
+EXPECTED_MEASUREMENT_FILE="${EXPECTED_MEASUREMENT_FILE:-$(cd "$TESTS_DIR/../../../.." && pwd)/aws/expected_measurement.txt}"
+MANIFEST=results_manifest.txt
+MANIFEST_SIG=results_manifest.sig
 
 if [ -z "${SNPGUEST:-}" ]; then
     SNPGUEST="$(command -v snpguest || true)"
@@ -81,7 +94,7 @@ if [ -n "${SNPGUEST:-}" ] && [ -x "$SNPGUEST" ]; then
 else
     FAIL "snpguest not found (set SNPGUEST)"; TOOLS_OK=0
 fi
-for t in openssl od cmp; do
+for t in openssl od cmp sha256sum find; do
     command -v "$t" >/dev/null || { FAIL "$t not found"; TOOLS_OK=0; }
 done
 
@@ -102,6 +115,13 @@ if [ -s "$SNP_CERTS_DIR/vlek.pem" ]; then
 else
     FAIL "missing $SNP_CERTS_DIR/vlek.pem (run_benchmark_snp.sh saves it)"
     TOOLS_OK=0
+fi
+EXPECTED_MEASUREMENT=$(grep -m1 '^measurement:' "$EXPECTED_MEASUREMENT_FILE" 2>/dev/null \
+                       | cut -d' ' -f2- | tr -d ' \r')
+if [[ "$EXPECTED_MEASUREMENT" =~ ^[0-9a-f]{96}$ ]]; then
+    PASS "expected measurement $EXPECTED_MEASUREMENT ($EXPECTED_MEASUREMENT_FILE)"
+else
+    FAIL "no valid 'measurement: <96 hex>' line in $EXPECTED_MEASUREMENT_FILE"
 fi
 
 # ---------------------------------------------------------
@@ -202,6 +222,41 @@ check_dir() {
         dfail keymeta "(g) snp_pubkey.der ${keyhex:-<empty>} != attestation_key_der '${mdkey:-<missing>}'"
     fi
 
+    # (h) signed results manifest
+    local man="$d/$MANIFEST" sig="$d/$MANIFEST_SIG"
+    if [ ! -s "$man" ] || [ ! -s "$sig" ]; then
+        dfail manifest "(h) missing $MANIFEST or $MANIFEST_SIG in $d"
+    else
+        if openssl dgst -sha256 -verify "$key" -keyform DER -signature "$sig" "$man" >/dev/null 2>&1; then
+            PASS "(h) $MANIFEST_SIG verifies with snp_pubkey.der"
+        else
+            dfail mansig "(h) $MANIFEST_SIG does not verify over $MANIFEST with snp_pubkey.der"
+        fi
+        local badfmt; badfmt=$(grep -cvE '^[0-9a-f]{64}  [^ ].*$' "$man" || true)
+        if [ "$badfmt" -eq 0 ]; then PASS "(h) manifest: $(wc -l < "$man" | tr -d ' ') well-formed entries"
+        else dfail manifest "(h) manifest has $badfmt malformed lines"; fi
+        local hc
+        if hc=$(cd "$d" && sha256sum -c --strict --quiet "$MANIFEST" 2>&1); then
+            PASS "(h) every listed hash matches the file on disk"
+        else
+            dfail manifest "(h) hash mismatch: $(echo "$hc" | tr '\n' ' ')"
+        fi
+        local listed ondisk extra
+        listed=$(cut -c67- "$man" | LC_ALL=C sort)
+        ondisk=$(cd "$d" && find . -type f ! -path "./$MANIFEST" ! -path "./$MANIFEST_SIG" \
+                 | sed 's|^\./||' | LC_ALL=C sort)
+        extra=$(LC_ALL=C comm -13 <(echo "$listed") <(echo "$ondisk"))
+        if [ -z "$extra" ]; then PASS "(h) no unlisted files"
+        else dfail manifest "(h) files not in the manifest: $(echo $extra)"; fi
+    fi
+
+    # (i) expected launch measurement
+    if [ -n "$EXPECTED_MEASUREMENT" ] && [ "$meas" = "$EXPECTED_MEASUREMENT" ]; then
+        PASS "(i) measurement == expected ($EXPECTED_MEASUREMENT_FILE)"
+    else
+        dfail expected "(i) measurement $meas != expected '${EXPECTED_MEASUREMENT:-<none>}'"
+    fi
+
     MEASUREMENT="$meas"
 }
 
@@ -291,11 +346,66 @@ else
         fi
     fi
 
+    # neg_case <name> <expected failed check> <dir>: run check_dir on a planted
+    # copy and set NEG to "" if the expected check failed, else an error.
+    neg_case() {
+        echo "  -- running checks on the $1 copy (failures expected) --"
+        check_dir "$3" 2>&1 | sed 's/^/     /'
+        check_dir "$3" >/dev/null 2>&1
+        if [[ " $FAILED_CHECKS " == *" $2 "* ]]; then NEG=""
+        else NEG="$1 copy was not rejected by the $2 check (failed: ${FAILED_CHECKS:-none})"; fi
+    }
+
+    # 4. One changed byte in a results file.
+    T4="$WORK/neg_results"; cp -r "$GOOD_DIR" "$T4"
+    RF=$(cd "$T4" && ls results*.csv 2>/dev/null | head -1)
+    if [ -z "$RF" ]; then
+        NEG4="no results*.csv in $GOOD_DIR to tamper with"
+    else
+        b=$(od -An -tu1 -j 0 -N 1 "$T4/$RF" | tr -d ' ')
+        printf "$(printf '\\%03o' $(( b ^ 1 )))" | dd of="$T4/$RF" bs=1 seek=0 conv=notrunc status=none
+        if cmp -s "$GOOD_DIR/$RF" "$T4/$RF"; then NEG4="byte change did not alter $RF"
+        else neg_case "tampered-$RF" manifest "$T4"; NEG4="$NEG"; fi
+    fi
+
+    # 5. An extra file the manifest does not list.
+    T5="$WORK/neg_unlisted"; cp -r "$GOOD_DIR" "$T5"
+    echo "planted,1" > "$T5/results_extra.csv"
+    neg_case "unlisted-file" manifest "$T5"; NEG5="$NEG"
+
+    # 6. Results changed and the manifest re-hashed, but not re-signed.
+    T6="$WORK/neg_resigned"; cp -r "$GOOD_DIR" "$T6"
+    if [ -n "$RF" ]; then
+        echo "planted,1" >> "$T6/$RF"
+        (cd "$T6" && grep -v "  $RF\$" "$MANIFEST" > m.tmp && sha256sum "$RF" >> m.tmp \
+            && LC_ALL=C sort -k2 m.tmp > "$MANIFEST" && rm m.tmp)
+        if (cd "$T6" && sha256sum -c --strict --quiet "$MANIFEST" >/dev/null 2>&1); then
+            neg_case "rehashed-unsigned-manifest" mansig "$T6"; NEG6="$NEG"
+        else
+            NEG6="could not build a consistent re-hashed manifest"
+        fi
+    else
+        NEG6="no results*.csv in $GOOD_DIR to tamper with"
+    fi
+
+    # 7. A different expected measurement (one flipped hex digit).
+    T7="$WORK/neg_measurement"; cp -r "$GOOD_DIR" "$T7"
+    SAVED_EXPECTED="$EXPECTED_MEASUREMENT"
+    c=${EXPECTED_MEASUREMENT:0:1}
+    [ "$c" = "0" ] && c=1 || c=0
+    EXPECTED_MEASUREMENT="$c${EXPECTED_MEASUREMENT:1}"
+    neg_case "wrong-expected-measurement" expected "$T7"; NEG7="$NEG"
+    EXPECTED_MEASUREMENT="$SAVED_EXPECTED"
+
     # The intentional failures above must not count against the real run.
     FAILURES=$MAIN_FAILURES
     [ -z "$NEG1" ] && PASS "flipped byte in snp_report.bin is rejected" || FAIL "$NEG1"
     [ -z "$NEG2" ] && PASS "mismatched snp_pubkey.der is rejected" || FAIL "$NEG2"
     [ -z "$NEG3" ] && PASS "mismatched attestation_key_der in run_metadata.txt is rejected" || FAIL "$NEG3"
+    [ -z "$NEG4" ] && PASS "changed byte in a results file is rejected" || FAIL "$NEG4"
+    [ -z "$NEG5" ] && PASS "unlisted file in the experiment directory is rejected" || FAIL "$NEG5"
+    [ -z "$NEG6" ] && PASS "re-hashed manifest without a new signature is rejected" || FAIL "$NEG6"
+    [ -z "$NEG7" ] && PASS "measurement different from the expected value is rejected" || FAIL "$NEG7"
 fi
 
 echo ""

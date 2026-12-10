@@ -50,9 +50,8 @@ case "$PARALLEL_MODE" in experiments|threads) ;; *)
   echo "ERROR: PARALLEL_MODE must be experiments or threads" >&2; exit 1;; esac
 # The old EPOCHS / EXPERIMENTS variables are gone; refuse them rather than
 # silently running a different configuration.
-for v in EPOCHS EXPERIMENTS; do
-  [ -z "${!v:-}" ] || { echo "ERROR: $v is no longer read; use --${v,,} (see --help)" >&2; exit 1; }
-done
+[ -z "${EPOCHS:-}" ] || { echo "ERROR: EPOCHS is no longer read; use --epochs (see --help)" >&2; exit 1; }
+[ -z "${EXPERIMENTS:-}" ] || { echo "ERROR: EXPERIMENTS is no longer read; use --experiment (see --help)" >&2; exit 1; }
 
 # Paper experiment -> output directory (experimentDir() in experiments.cpp;
 # same names as PLOSHA_EXP_DIRS in run_benchmark.sh).
