@@ -86,7 +86,7 @@ render_user_data() {  # role mode commit max_min epochs parallel out
   sed -e "s|__ROLE__|$1|" -e "s|__MODE__|$2|" -e "s|__COMMIT__|$3|" \
       -e "s|__MAX_MIN__|$4|" -e "s|__EPOCHS__|$5|" -e "s|__PARALLEL_MODE__|$6|" \
       -e "s|__BUNDLE_WAIT_MIN__|60|" -e "s|__COLLECT_GRACE_MIN__|120|" \
-      "$REPO/aws/user_data.sh.tmpl" | tr -d '' > "$7"
+      "$REPO/aws/user_data.sh.tmpl" | tr -d '\r' > "$7"
   grep -q '__[A-Z_]*__' "$7" && die "unrendered placeholder in $7"
   return 0
 }
