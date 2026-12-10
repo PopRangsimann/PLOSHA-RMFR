@@ -1,0 +1,11 @@
+experiment: AFLTO ablation
+timestamp_utc: 2026-12-09T13:15:31Z
+git_commit: 327035c
+hostname: Peppo-linux
+platform: Linux 7.0.0-27-generic x86_64
+execution_mode: native
+epochs: 20
+failure_rate: 0.05 (default)
+dataset: /run/media/peppo/DATA1/Papers_project/PLOSHA/dataset/plosha_dataset.csv
+paillier_key_bits: 2048
+failure_rate_note: per-epoch schedule 0.02-0.30, see failure_schedule[]

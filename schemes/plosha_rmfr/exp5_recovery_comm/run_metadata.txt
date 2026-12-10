@@ -1,0 +1,12 @@
+experiment: incomplete_micro_slots sweep
+timestamp_utc: 2026-12-09T17:55:41Z
+git_commit: 327035c
+hostname: localhost
+platform: Linux 3.10.0 x86_64
+execution_mode: gramine-sgx
+epochs: 30
+failure_rate: 0.1 (default)
+dataset: /dataset/plosha_dataset.csv
+paillier_key_bits: 2048
+swept_variable: incomplete_micro_slots
+sweep_values: 1,2,3,4,5,6,7,8,9,10
