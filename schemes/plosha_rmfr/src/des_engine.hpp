@@ -20,10 +20,13 @@ class DESEngine {
 public:
     DESEngine();
 
-    // Run a single experiment (1-9) with the given configuration
+    // Experiments this build implements, in run order.
+    static constexpr int kImplementedExperiments[] = {1, 2};
+
+    // Run a single experiment with the given configuration
     void runExperiment(const ExperimentConfig& config);
 
-    // Run all 9 experiments sequentially
+    // Run every implemented experiment sequentially
     void runAll(const ExperimentConfig& base_config);
 
 private:
@@ -54,24 +57,12 @@ private:
                           std::vector<FeedbackState>& feedback_states,
                           std::mt19937& rng);
 
+    void setupCrypto();
+    void dispatch(const ExperimentConfig& config);
+
     // Experiment runners
-    void runExp3_FailureRate(const ExperimentConfig& config);
-    void runExp4_LossExposure(const ExperimentConfig& config);
-    void runExp5_RecoveryComm(const ExperimentConfig& config);
-    void runExp6_AFLTOAblation(const ExperimentConfig& config);
     void runExp1_AblationAggregation(const ExperimentConfig& config);
     void runExp2_SchedulingEfficiency(const ExperimentConfig& config);
-    // Exp10: workload imbalance under heterogeneous fog-node capability.
-
-    // Helper: run a parameter sweep
-    struct SweepConfig {
-        std::string variable_name;
-        std::vector<double> sweep_values;
-        std::string output_dir;
-    };
-
-    std::vector<SweepPointResult> runSweep(const SweepConfig& sweep,
-                                           ExperimentConfig config);
 };
 
 } // namespace plosha

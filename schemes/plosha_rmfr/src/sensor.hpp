@@ -22,8 +22,6 @@ public:
     // running "until a fog node is selected", which implies the selection routes
     // traffic). Other experiments leave the static assignment untouched.
     void setFogNodeId(int fog_node_id) { fog_node_id_ = fog_node_id; }
-    bool isActive() const { return active_; }
-    void setActive(bool active) { active_ = active; }
 
     const std::vector<uint8_t>& aesKey() const { return aes_key_; }
 
@@ -31,7 +29,6 @@ private:
     int sensor_id_;
     int fog_node_id_;
     std::vector<uint8_t> aes_key_;  // Fog-scoped AES-256 key k_i
-    bool active_ = true;
 };
 
 } // namespace plosha

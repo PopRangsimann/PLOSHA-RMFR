@@ -28,13 +28,6 @@ struct FeedbackState {
 
 class AFLTOEngine {
 public:
-    // Phase V Step 1: Determine final aggregate
-    // If recovery occurred and succeeded, use recovered aggregate
-    PaillierCiphertext determineFinalAggregate(
-        const PaillierCiphertext& C_agg,
-        const PaillierCiphertext& C_agg_recovered,
-        bool completeness_flag, bool recovery_success);
-
     // Phase V Step 1b: Sign and commit (real ECDSA, timed)
     void signAndCommit(CryptoWrapper& crypto, const std::string& transaction_data);
 

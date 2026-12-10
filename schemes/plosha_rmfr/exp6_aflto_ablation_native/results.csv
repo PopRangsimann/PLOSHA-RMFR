@@ -1,3 +1,0 @@
-aflto_enabled,aggregation_latency_ms,recovery_latency_ms,aggregation_completeness,loss_exposure_fraction,communication_overhead_KB,system_availability,queue_utilization,recovery_frequency,energy_joules,scheduling_comm_kb,convergence_time_epochs
-0.000000,32.070757,0.001752,0.894285,0.021318,0.628779,0.939167,0.854263,1.380000,4.787245,0.000000,0.000000
-1.000000,32.226399,0.001638,0.960512,0.021497,0.843962,0.993917,0.854263,2.905000,4.808677,0.000000,0.000000

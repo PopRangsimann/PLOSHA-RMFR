@@ -61,7 +61,6 @@ public:
     // Micro-slot aggregation state
     void setMicroSlotAggregates(std::vector<PaillierCiphertext>&& aggs);
     const std::vector<PaillierCiphertext>& microSlotAggregates() const { return micro_aggregates_; }
-    void clearMicroSlots() { micro_aggregates_.clear(); }
 
     // Accessors
     int fogId() const { return fog_id_; }

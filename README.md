@@ -40,13 +40,7 @@ PLOSHA-RMFR/
 ├── schemes/
 │   ├── plosha_rmfr/                         # [ours] PLOSHA-RMFR
 │   │   ├── src/                             # Core DES engine
-│   │   ├── exp1_ablation_aggregation/
-│   │   ├── exp2_scheduling_efficiency/
-│   │   ├── exp3_failure_rate/
-│   │   ├── exp4_loss_exposure/
-│   │   ├── exp5_recovery_comm/
-│   │   ├── exp6_aflto_ablation/
-│   │   └── exp7_heterogeneity/
+│   │   └── exp*/                            # Results, written by run_benchmark.sh
 │   ├── robust_iiot/                         # Ref[24] — Shang et al.
 │   │   ├── src/
 │   │   └── exp4_loss_exposure/
@@ -72,9 +66,7 @@ PLOSHA-RMFR/
 ├── src/                                     # Shared crypto library
 │   └── crypto/                              # Paillier, ECDSA implementations
 ├── References/                              # Paper PDF and markdown
-├── docs/                                    # Implementation plans
-└── archive/                                 # Legacy Python prototype (unused)
-    └── python_prototype/
+└── docs/                                    # Implementation plans
 ```
 
 ## Baseline Schemes

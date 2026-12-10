@@ -64,30 +64,16 @@ public:
     PaillierCiphertext aggregateMultiple(const std::vector<PaillierCiphertext>& ciphertexts);
 
     // ---- TEE Transform: AES decrypt → Paillier encrypt ----
-    // Returns the Paillier ciphertext and records the transformation latency
     PaillierCiphertext teeTransform(const std::vector<uint8_t>& aes_key,
                                      const AESCiphertext& aes_ct);
 
     // ---- ECDSA Operations ----
     // Sign a hash of the aggregation package
     void ecdsaSign(const std::string& message);
-    bool ecdsaVerify(const std::string& message);
 
     // ---- R2 FIX: β_t calibration ----
     // Run num_trials TEE-transform + aggregate cycles, return average seconds/slot
     double calibrateBetaT(int num_trials = 100);
-
-    // ---- Timing Accessors (last operation, microseconds) ----
-    double lastAESEncryptUs()     const { return last_aes_enc_us_; }
-    double lastAESDecryptUs()     const { return last_aes_dec_us_; }
-    double lastPaillierEncUs()    const { return last_paillier_enc_us_; }
-    double lastPaillierDecUs()    const { return last_paillier_dec_us_; }
-    double lastPaillierAggUs()    const { return last_paillier_agg_us_; }
-    double lastTEETransformUs()   const { return last_tee_transform_us_; }
-    double lastECDSASignUs()      const { return last_ecdsa_sign_us_; }
-
-    // Access raw Paillier for advanced operations
-    Paillier& paillier() { return paillier_; }
 
 private:
     Paillier paillier_;
@@ -97,15 +83,6 @@ private:
     BIGNUM* ecdsa_priv_key_;
     EC_POINT* ecdsa_pub_key_;
     Signature* last_signature_;
-
-    // Timing records (microseconds)
-    double last_aes_enc_us_        = 0;
-    double last_aes_dec_us_        = 0;
-    double last_paillier_enc_us_   = 0;
-    double last_paillier_dec_us_   = 0;
-    double last_paillier_agg_us_   = 0;
-    double last_tee_transform_us_  = 0;
-    double last_ecdsa_sign_us_     = 0;
 };
 
 } // namespace plosha

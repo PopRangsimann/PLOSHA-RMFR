@@ -39,7 +39,7 @@ DATASET="$ROOT_DIR/dataset/plosha_dataset.csv"
 OUT="$TMPDIR_LOCAL/ablation_out"
 mkdir -p "$OUT"
 
-"$BINARY" --experiment 8 --epochs 1 \
+"$BINARY" --experiment 1 --epochs 1 \
     --dataset "$DATASET" --output "$OUT" > /dev/null 2>&1
 
 CSV="$OUT/exp1_ablation_aggregation/results.csv"
@@ -77,7 +77,7 @@ fi
 # Run with 10000 sensors (1 epoch) to confirm binary accepts it
 OUT2="$TMPDIR_LOCAL/scale_out"
 mkdir -p "$OUT2"
-if "$BINARY" --experiment 8 --epochs 1 --sensors 10000 \
+if "$BINARY" --experiment 1 --epochs 1 --sensors 10000 \
     --dataset "$DATASET" --output "$OUT2" > /dev/null 2>&1; then
     PASS "binary accepts --num-sensors 10000 without error"
 else

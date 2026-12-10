@@ -20,9 +20,8 @@ make clean && make
 echo "✔ Native run complete."
 
 # Back up native results before SGX overwrites them
-for d in exp1_ablation_aggregation exp2_scheduling_efficiency \
-          exp3_failure_rate exp4_loss_exposure exp5_recovery_comm \
-          exp6_aflto_ablation; do
+PLOSHA_EXP_DIRS="exp1_ablation_aggregation exp2_scheduling_efficiency"
+for d in $PLOSHA_EXP_DIRS; do
   if [ -d "$SGX_OUTPUT/$d" ]; then
     mkdir -p "$SGX_OUTPUT/${d}_native"
     cp -r "$SGX_OUTPUT/$d/"* "$SGX_OUTPUT/${d}_native/"
@@ -46,32 +45,29 @@ fi
 gramine-sgx-sign --manifest plosha_rmfr.manifest \
                  --output plosha_rmfr.manifest.sgx
 
-for d in exp1_ablation_aggregation exp2_scheduling_efficiency \
-          exp3_failure_rate exp4_loss_exposure exp5_recovery_comm \
-          exp6_aflto_ablation exp3_workload_intensity; do
+for d in $PLOSHA_EXP_DIRS; do
   mkdir -p "$SGX_OUTPUT/$d"
 done
 
-gramine-sgx plosha_rmfr --experiment all --skip-native-exp8 --epochs 30 \
+gramine-sgx plosha_rmfr --experiment all --epochs 30 \
   --dataset /dataset/plosha_dataset.csv --output /output
 
 echo "✔ SGX run complete."
 
-# Verify the SGX run executed inside an enclave.
-# exp1 is skipped by --skip-native-exp8 so its metadata stays native;
-# use exp3_failure_rate which is always written by the SGX run.
-METADATA="$SGX_OUTPUT/exp3_failure_rate/run_metadata.txt"
-if [ ! -f "$METADATA" ]; then
-  echo "ERROR: $METADATA not found — SGX run may have failed." >&2
-  exit 1
-fi
-MODE=$(grep "^execution_mode:" "$METADATA" | cut -d' ' -f2)
-if [ "$MODE" != "gramine-sgx" ]; then
-  echo "ERROR: execution_mode='$MODE', expected 'gramine-sgx'." >&2
-  echo "       Check that /dev/sgx_enclave is accessible and gramine-sgx ran." >&2
-  exit 1
-fi
-echo "✔ Verified: execution_mode=gramine-sgx"
+# Verify every PLOSHA experiment was written by the enclave run.
+for d in $PLOSHA_EXP_DIRS; do
+  METADATA="$SGX_OUTPUT/$d/run_metadata.txt"
+  if [ ! -f "$METADATA" ]; then
+    echo "ERROR: $METADATA not found — SGX run may have failed." >&2
+    exit 1
+  fi
+  MODE=$(grep "^execution_mode:" "$METADATA" | cut -d' ' -f2)
+  if [ "$MODE" != "gramine-sgx" ]; then
+    echo "ERROR: $d execution_mode='$MODE', expected 'gramine-sgx'." >&2
+    exit 1
+  fi
+done
+echo "✔ Verified: execution_mode=gramine-sgx for $PLOSHA_EXP_DIRS"
 
 # ---------------------------------------------------------
 # 2. Fault-Tolerant Workflow — Ref[37]

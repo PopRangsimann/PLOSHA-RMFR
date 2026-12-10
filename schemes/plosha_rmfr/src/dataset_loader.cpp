@@ -147,12 +147,5 @@ DatasetLoader::groupByEpoch(int num_sensors, int workload_multiplier) const {
     return epochs;
 }
 
-std::vector<int> DatasetLoader::sensorsForFog(int fog_id) const {
-    std::vector<int> result;
-    for (const auto& [sid, fid] : sensor_to_fog_) {
-        if (fid == fog_id) result.push_back(sid);
-    }
-    return result;
-}
 
 } // namespace plosha
