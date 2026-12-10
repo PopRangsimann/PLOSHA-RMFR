@@ -257,12 +257,11 @@ echo "[4/4] Verification..."
 TESTS_DIR="$SRC/tests"
 if [ "$MODE" = "snp" ]; then
   EXP_DIRS=""
+  # One directory per experiment: exp<N>_<name>, excluding the _native copies.
+  # A missing directory is caught by the tests, never skipped.
   for e in $EXPERIMENTS; do
-    case "$e" in
-      1) EXP_DIRS="$EXP_DIRS exp1_ablation_aggregation";;
-      2) EXP_DIRS="$EXP_DIRS exp2_scheduling_efficiency";;
-      *) EXP_DIRS="$EXP_DIRS $(cd "$OUT" && ls -d exp${e}_* 2>/dev/null | grep -v _native | head -1)";;
-    esac
+    d=$(cd "$OUT" && ls -d exp${e}_* 2>/dev/null | grep -v '_native$' | head -1 || true)
+    EXP_DIRS="$EXP_DIRS ${d:-exp${e}_MISSING}"
   done
   export EXP_DIRS
   bash "$TESTS_DIR/run_tests.sh" --snp-only
