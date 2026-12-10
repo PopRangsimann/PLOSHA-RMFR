@@ -11,7 +11,8 @@ COMMON_SRCS = \
     $(SRCDIR)/engine.cpp \
     $(SRCDIR)/experiments.cpp \
     $(SRCDIR)/metrics.cpp \
-    $(SRCDIR)/provenance.cpp
+    $(SRCDIR)/provenance.cpp \
+    $(SRCDIR)/sev_snp_attest.cpp
 
 TESTS = \
     test_equations \

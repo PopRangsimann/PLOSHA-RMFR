@@ -5,23 +5,31 @@
 #  the Linux instance.
 #
 #  1. Builds PLOSHA-RMFR.
-#  2. Runs every implemented experiment (kImplementedExperiments in
-#     des_engine.hpp). Under MODE=snp each process runs under sudo, because
-#     /dev/sev-guest is root-only, and writes snp_report.bin + snp_pubkey.der
-#     into its experiment directory; the outputs are chowned back afterwards.
+#  2. Runs the selected paper experiments (Exp1-6). Under MODE=snp each
+#     process runs under sudo, because /dev/sev-guest is root-only, and writes
+#     snp_report.bin + snp_pubkey.der into its experiment directory; the
+#     outputs are chowned back afterwards.
 #  3. Runs the baselines exactly as run_benchmark.sh does, then the plots.
 #  4. Runs the verification tests (run_tests.sh --snp-only under MODE=snp).
+#
+#  Usage: run_benchmark_snp.sh [options]   (options are passed to plosha_rmfr)
+#    --experiment <1-6|all>  experiment to run; repeat or comma-separate for
+#                            several (e.g. --experiment 1,3). Default: all
+#    --threads <N>           worker threads per plosha_rmfr process (default:
+#                            nproc / number of processes)
+#    --variant <NAME>        run only sweep points of this variant
+#    --runs <N>              independent runs per sweep point
+#    --epochs <N>            epochs per run
+#    --smoke                 reduced sweeps (quick check of the pipeline)
 #
 #  Environment:
 #    MODE           snp (default) | native   native: no sudo, no attestation;
 #                   results are also copied into exp*_native dirs, as
 #                   run_benchmark.sh does for its native run.
 #    PARALLEL_MODE  experiments (default): one process per experiment, all in
-#                   parallel, each with its own log.
-#                   threads: one process, --experiment all --threads $(nproc)
-#                   (needs the thread-pool engine).
-#    EPOCHS         epochs per run (default 30, as run_benchmark.sh)
-#    EXPERIMENTS    space-separated experiment ids (default: all implemented)
+#                   parallel, each with its own log and nproc/N threads.
+#                   threads: one process at a time with all cores (a single
+#                   --experiment all process when all six are selected).
 #    RUN_BASELINES  1 (default) | 0   0 runs PLOSHA-RMFR and its checks only
 #    SNPGUEST       snpguest binary (default: PATH, then ~/snpguest/...)
 # ==========================================================================
@@ -35,25 +43,78 @@ LOG_DIR="$ROOT_DIR/logs/$(date -u +%Y-%m-%dT%H%M%SZ)"
 
 MODE="${MODE:-snp}"
 PARALLEL_MODE="${PARALLEL_MODE:-experiments}"
-EPOCHS="${EPOCHS:-30}"
 RUN_BASELINES="${RUN_BASELINES:-1}"
 
 case "$MODE" in snp|native) ;; *) echo "ERROR: MODE must be snp or native" >&2; exit 1;; esac
 case "$PARALLEL_MODE" in experiments|threads) ;; *)
   echo "ERROR: PARALLEL_MODE must be experiments or threads" >&2; exit 1;; esac
+# The old EPOCHS / EXPERIMENTS variables are gone; refuse them rather than
+# silently running a different configuration.
+for v in EPOCHS EXPERIMENTS; do
+  [ -z "${!v:-}" ] || { echo "ERROR: $v is no longer read; use --${v,,} (see --help)" >&2; exit 1; }
+done
 
-if [ -z "${EXPERIMENTS:-}" ]; then
-  EXPERIMENTS=$(grep -o 'kImplementedExperiments\[\] *= *{[^}]*}' "$SRC/des_engine.hpp" \
-                | sed 's/.*{\(.*\)}/\1/' | tr ',' ' ')
-fi
+# Paper experiment -> output directory (experimentDir() in experiments.cpp;
+# same names as PLOSHA_EXP_DIRS in run_benchmark.sh).
+exp_dir() {
+  case "$1" in
+    1) echo exp1_ablation ;;      2) echo exp2_scheduling ;;
+    3) echo exp3_recovery ;;      4) echo exp4_granularity ;;
+    5) echo exp5_communication ;; 6) echo exp6_completeness ;;
+    *) return 1 ;;
+  esac
+}
+
+EXPERIMENTS=""
+THREADS=""
+PASS_ARGS=()   # options forwarded unchanged to every plosha_rmfr process
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+    --experiment)
+      [ $# -ge 2 ] || { echo "ERROR: --experiment needs a value" >&2; exit 1; }
+      for e in ${2//,/ }; do
+        if [ "$e" = "all" ]; then EXPERIMENTS="$EXPERIMENTS 1 2 3 4 5 6"
+        elif exp_dir "$e" >/dev/null; then EXPERIMENTS="$EXPERIMENTS $e"
+        else echo "ERROR: --experiment must be 1-6 or all (got '$e')" >&2; exit 1; fi
+      done
+      shift 2 ;;
+    --threads|--runs|--epochs)
+      [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: $1 needs a positive integer" >&2; exit 1; }
+      if [ "$1" = "--threads" ]; then THREADS="$2"; else PASS_ARGS+=("$1" "$2"); fi
+      shift 2 ;;
+    --variant)
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "ERROR: --variant needs a value" >&2; exit 1; }
+      PASS_ARGS+=("$1" "$2"); shift 2 ;;
+    --smoke) PASS_ARGS+=("$1"); shift ;;
+    *) echo "ERROR: unknown argument '$1' (see --help)" >&2; exit 1 ;;
+  esac
+done
+# Default all six; de-duplicate and sort the selection.
+EXPERIMENTS=$(echo ${EXPERIMENTS:-1 2 3 4 5 6} | tr ' ' '\n' | sort -nu | tr '\n' ' ')
 EXPERIMENTS=$(echo $EXPERIMENTS)
-[ -n "$EXPERIMENTS" ] || { echo "ERROR: no experiments found" >&2; exit 1; }
+N_EXP=$(echo $EXPERIMENTS | wc -w)
+
+PLOSHA_EXP_DIRS=""
+for e in $EXPERIMENTS; do PLOSHA_EXP_DIRS="$PLOSHA_EXP_DIRS $(exp_dir "$e")"; done
+PLOSHA_EXP_DIRS=$(echo $PLOSHA_EXP_DIRS)
+export PLOSHA_EXP_DIRS
+
+NPROC=$(nproc)
+if [ -z "$THREADS" ]; then
+  if [ "$PARALLEL_MODE" = "experiments" ]; then
+    THREADS=$(( NPROC / N_EXP )); [ "$THREADS" -ge 1 ] || THREADS=1
+  else
+    THREADS=$NPROC
+  fi
+fi
 
 mkdir -p "$LOG_DIR"
 echo "=========================================="
 echo "  PLOSHA-RMFR Benchmark Runner (SEV-SNP)"
-echo "  mode=$MODE parallel=$PARALLEL_MODE epochs=$EPOCHS"
-echo "  experiments: $EXPERIMENTS"
+echo "  mode=$MODE parallel=$PARALLEL_MODE threads/process=$THREADS"
+echo "  experiments: $EXPERIMENTS ($PLOSHA_EXP_DIRS)"
+echo "  plosha_rmfr options: ${PASS_ARGS[*]:-<defaults>}"
 echo "  logs: $LOG_DIR"
 echo "=========================================="
 
@@ -84,36 +145,45 @@ cd "$SRC"
 make clean && make
 cd "$ROOT_DIR"
 
+# Stale outputs of a previous run must not pass for this one's.
+for d in $PLOSHA_EXP_DIRS; do
+  "${RUN_AS[@]}" rm -rf "$OUT/$d"
+done
+
 # ---------------------------------------------------------
 # 2. PLOSHA-RMFR experiments
 # ---------------------------------------------------------
 echo "[2/4] PLOSHA-RMFR experiments ($PARALLEL_MODE)..."
 START=$(date +%s)
-declare -A PIDS=()
+plosha() {  # plosha <experiment arg> <log name>
+  "${RUN_AS[@]}" "$SRC/plosha_rmfr" --experiment "$1" --threads "$THREADS" \
+    ${PASS_ARGS[@]+"${PASS_ARGS[@]}"} \
+    --dataset "$DATASET_PATH" --output "$OUT" > "$LOG_DIR/$2.log" 2>&1
+}
+FAILED_RUNS=""
 if [ "$PARALLEL_MODE" = "experiments" ]; then
+  declare -A PIDS=()
   for e in $EXPERIMENTS; do
-    "${RUN_AS[@]}" "$SRC/plosha_rmfr" --experiment "$e" --epochs "$EPOCHS" \
-      --dataset "$DATASET_PATH" --output "$OUT" > "$LOG_DIR/exp$e.log" 2>&1 &
+    plosha "$e" "exp$e" &
     PIDS[$e]=$!
     echo "  exp$e -> pid ${PIDS[$e]}, log $LOG_DIR/exp$e.log"
   done
+  for k in "${!PIDS[@]}"; do
+    if wait "${PIDS[$k]}"; then
+      echo "  ✔ exp$k finished"
+    else
+      echo "  ✘ exp$k exited with status $? (see log)" >&2
+      FAILED_RUNS="$FAILED_RUNS exp$k"
+    fi
+  done
 else
-  "${RUN_AS[@]}" "$SRC/plosha_rmfr" --experiment all --threads "$(nproc)" \
-    --epochs "$EPOCHS" --dataset "$DATASET_PATH" --output "$OUT" \
-    > "$LOG_DIR/all.log" 2>&1 &
-  PIDS[all]=$!
-  echo "  all -> pid ${PIDS[all]}, log $LOG_DIR/all.log"
+  if [ "$N_EXP" -eq 6 ]; then RUNS_LIST="all"; else RUNS_LIST="$EXPERIMENTS"; fi
+  for e in $RUNS_LIST; do
+    echo "  exp$e (log $LOG_DIR/exp$e.log)"
+    if plosha "$e" "exp$e"; then echo "  ✔ exp$e finished"
+    else echo "  ✘ exp$e exited with status $? (see log)" >&2; FAILED_RUNS="$FAILED_RUNS exp$e"; fi
+  done
 fi
-
-FAILED_RUNS=""
-for k in "${!PIDS[@]}"; do
-  if wait "${PIDS[$k]}"; then
-    echo "  ✔ $k finished"
-  else
-    echo "  ✘ $k exited with status $? (see log)" >&2
-    FAILED_RUNS="$FAILED_RUNS $k"
-  fi
-done
 echo "  wall time: $(( $(date +%s) - START )) s"
 
 if [ "$MODE" = "snp" ]; then
@@ -127,9 +197,8 @@ fi
 [ -z "$FAILED_RUNS" ] || { echo "ERROR: failed runs:$FAILED_RUNS" >&2; exit 1; }
 
 if [ "$MODE" = "native" ]; then
-  for d in "$OUT"/exp*_*/; do
-    d=$(basename "$d")
-    case "$d" in *_native) continue;; esac
+  for d in $PLOSHA_EXP_DIRS; do
+    rm -rf "$OUT/${d}_native"
     mkdir -p "$OUT/${d}_native"
     cp -r "$OUT/$d/"* "$OUT/${d}_native/"
   done
@@ -239,12 +308,6 @@ echo "✔ FT-Serverless Edge complete."
 # ---------------------------------------------------------
 cd "$ROOT_DIR/plots"
 python3 generate_plots.py
-
-# ---------------------------------------------------------
-# Plots
-# ---------------------------------------------------------
-cd "$ROOT_DIR/plots"
-python3 generate_plots.py
 cd "$ROOT_DIR"
 else
   echo "[3/4] Baselines skipped (RUN_BASELINES=0)"
@@ -253,17 +316,11 @@ fi
 # ---------------------------------------------------------
 # 4. Verification
 # ---------------------------------------------------------
-echo "[4/4] Verification..."
+echo "[4/4] Verification ($PLOSHA_EXP_DIRS)..."
 TESTS_DIR="$SRC/tests"
+# PLOSHA_EXP_DIRS (exported above) limits the checks to the experiments of
+# this run; a missing directory is a failure, never a skip.
 if [ "$MODE" = "snp" ]; then
-  EXP_DIRS=""
-  # One directory per experiment: exp<N>_<name>, excluding the _native copies.
-  # A missing directory is caught by the tests, never skipped.
-  for e in $EXPERIMENTS; do
-    d=$(cd "$OUT" && ls -d exp${e}_* 2>/dev/null | grep -v '_native$' | head -1 || true)
-    EXP_DIRS="$EXP_DIRS ${d:-exp${e}_MISSING}"
-  done
-  export EXP_DIRS
   bash "$TESTS_DIR/run_tests.sh" --snp-only
 else
   bash "$TESTS_DIR/test_sgx_provenance.sh" native "$OUT"

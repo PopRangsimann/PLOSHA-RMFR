@@ -8,7 +8,8 @@
 # Checks:
 #   1. both runs finished with EXIT_CODE 0
 #   2. both trees contain all six experiment directories, each with
-#      run_metadata.txt and a results.csv holding at least one data row
+#      run_metadata.txt and every results file that experiment writes
+#      (experimentResults() in experiments.cpp), each with at least one data row
 #   3. the SEV-SNP tree passes tests/test_tee_hardware_snp.sh (AMD chain,
 #      report signature, key binding, debug off, identical measurement, clean
 #      commit, negative self-test)
@@ -17,7 +18,8 @@
 #   5. both trees were produced by the same clean commit
 # Env:
 #   SNPGUEST   snpguest binary (needed by check 3; Linux only)
-#   EXP_DIRS   experiment directory names (default: the six paper experiments)
+#   PLOSHA_EXP_DIRS  experiment directory names (default: the six paper
+#                    experiments; same variable as run_benchmark.sh)
 set -uo pipefail
 
 FAILURES=0
@@ -25,13 +27,27 @@ PASS() { echo "  pass: $1"; }
 FAIL() { echo "  FAIL: $1" >&2; FAILURES=$((FAILURES + 1)); }
 
 ROOT="${1:?usage: verify_full_run.sh <results_root>}"
-EXP_DIRS="${EXP_DIRS:-exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness}"
+EXP_DIRS="${PLOSHA_EXP_DIRS:-exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SNP_TEST="$HERE/../schemes/plosha_rmfr/src/tests/test_tee_hardware_snp.sh"
 A_OUT="$ROOT/A/plosha/schemes/plosha_rmfr"
 B_OUT="$ROOT/B/plosha/schemes/plosha_rmfr"
 
 meta() { grep "^$2:" "$1" 2>/dev/null | head -1 | cut -d' ' -f2-; }
+
+# Results files per experiment directory (experimentResults() in
+# experiments.cpp). An unknown directory name is a failure, not a skip.
+results_files() {
+    case "$1" in
+        exp1_ablation)      echo "results_scalability.csv results_failure.csv" ;;
+        exp2_scheduling)    echo "results.csv" ;;
+        exp3_recovery)      echo "results_failure_rate.csv results_crash_timing.csv" ;;
+        exp4_granularity)   echo "results.csv" ;;
+        exp5_communication) echo "results_sensors.csv results_recovery.csv" ;;
+        exp6_completeness)  echo "results.csv" ;;
+        *) return 1 ;;
+    esac
+}
 
 echo "========================================"
 echo "  Full-run verification"
@@ -51,13 +67,16 @@ echo "[2] experiment directories and results"
 for r in A B; do
     out="$ROOT/$r/plosha/schemes/plosha_rmfr"
     for d in $EXP_DIRS; do
-        md="$out/$d/run_metadata.txt"; rc="$out/$d/results.csv"
+        md="$out/$d/run_metadata.txt"
         if [ ! -d "$out/$d" ]; then FAIL "$r missing $d"; continue; fi
         [ -s "$md" ] && PASS "$r $d/run_metadata.txt" || FAIL "$r missing $d/run_metadata.txt"
-        rows=0
-        [ -f "$rc" ] && rows=$(tail -n +2 "$rc" | grep -c . || true)
-        [ "$rows" -ge 1 ] && PASS "$r $d/results.csv: $rows data rows" \
-                          || FAIL "$r $d/results.csv missing or has no data rows"
+        files=$(results_files "$d") || { FAIL "$r $d: unknown experiment directory"; continue; }
+        for rf in $files; do
+            rc="$out/$d/$rf"; rows=0
+            [ -f "$rc" ] && rows=$(tail -n +2 "$rc" | grep -c . || true)
+            [ "$rows" -ge 1 ] && PASS "$r $d/$rf: $rows data rows" \
+                              || FAIL "$r $d/$rf missing or has no data rows"
+        done
     done
 done
 
@@ -65,7 +84,7 @@ echo ""
 echo "[3] SEV-SNP evidence (test_tee_hardware_snp.sh)"
 if [ ! -f "$SNP_TEST" ]; then
     FAIL "missing $SNP_TEST"
-elif EXP_DIRS="$EXP_DIRS" SNP_CERTS_DIR="$A_OUT/snp_certs" bash "$SNP_TEST" "$A_OUT"; then
+elif PLOSHA_EXP_DIRS="$EXP_DIRS" SNP_CERTS_DIR="$A_OUT/snp_certs" bash "$SNP_TEST" "$A_OUT"; then
     PASS "SEV-SNP tree passes test_tee_hardware_snp.sh"
 else
     FAIL "SEV-SNP tree fails test_tee_hardware_snp.sh"

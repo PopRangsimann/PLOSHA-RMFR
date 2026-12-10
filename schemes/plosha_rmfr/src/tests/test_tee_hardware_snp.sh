@@ -12,9 +12,13 @@
 #   (d) guest policy DEBUG bit (bit 19) is 0
 #   (e) the launch measurement is identical across all experiment directories
 #   (f) git_commit is a real commit hash without -dirty
-# Then a negative self-test: a copy with one flipped byte in snp_report.bin and
-# a copy with a different public key must both FAIL, so the checks above are
-# shown to reject forged evidence (no false positives).
+#   (g) snp_pubkey.der is byte-identical to attestation_key_der in
+#       run_metadata.txt, i.e. the report binds the process attestation key
+#       (crypto.hpp attestationKeyDER()) that the experiment recorded
+# Then a negative self-test: a copy with one flipped byte in snp_report.bin, a
+# copy with a different public key, and a copy whose run_metadata.txt records a
+# different attestation_key_der must all FAIL, so the checks above are shown
+# to reject forged evidence (no false positives).
 #
 # Usage: test_tee_hardware_snp.sh [output_dir]
 #   output_dir defaults to the plosha_rmfr results root.
@@ -24,7 +28,8 @@
 #   SNP_PROCESSOR  AMD processor family for the KDS CA chain (default: milan)
 #   SNP_CERTS_DIR  directory holding vlek.pem from the host
 #                  (default: <output_dir>/snp_certs)
-#   EXP_DIRS       experiment directories to check (default: all PLOSHA ones)
+#   PLOSHA_EXP_DIRS  experiment directories to check (default: all six paper
+#                    experiments; same variable as run_benchmark.sh)
 set -uo pipefail
 
 FAILURES=0
@@ -35,7 +40,7 @@ TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 OUTPUT_DIR="${1:-$(cd "$TESTS_DIR/../.." && pwd)}"
 SNP_PROCESSOR="${SNP_PROCESSOR:-milan}"
 SNP_CERTS_DIR="${SNP_CERTS_DIR:-$OUTPUT_DIR/snp_certs}"
-EXP_DIRS="${EXP_DIRS:-exp1_ablation_aggregation exp2_scheduling_efficiency}"
+EXP_DIRS="${PLOSHA_EXP_DIRS:-exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness}"
 
 if [ -z "${SNPGUEST:-}" ]; then
     SNPGUEST="$(command -v snpguest || true)"
@@ -187,6 +192,16 @@ check_dir() {
     if [[ "$commit" =~ ^[0-9a-f]{7,40}$ ]]; then PASS "(f) git_commit=$commit (clean)"
     else dfail commit "(f) git_commit='$commit' (must be a clean commit hash, not -dirty/unknown)"; fi
 
+    # (g) the attested key is the attestation key the experiment recorded
+    local keyhex mdkey
+    keyhex=$(od -An -tx1 -v "$key" | tr -d ' \n')
+    mdkey="$(meta "$md" attestation_key_der)"
+    if [ -n "$keyhex" ] && [ "$keyhex" = "$mdkey" ]; then
+        PASS "(g) snp_pubkey.der == attestation_key_der in run_metadata.txt"
+    else
+        dfail keymeta "(g) snp_pubkey.der ${keyhex:-<empty>} != attestation_key_der '${mdkey:-<missing>}'"
+    fi
+
     MEASUREMENT="$meas"
 }
 
@@ -256,10 +271,31 @@ else
         else NEG2="mismatched key was not rejected by the binding check (failed: ${FAILED_CHECKS:-none})"; fi
     fi
 
+    # 3. Genuine report and key, but run_metadata.txt records another
+    #    attestation key: the report would not bind the experiment's key.
+    T3="$WORK/neg_meta_key"; cp -r "$GOOD_DIR" "$T3"
+    OTHER=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/null \
+        | openssl pkey -pubout -outform DER 2>/dev/null | od -An -tx1 -v | tr -d ' \n')
+    if [ -z "$OTHER" ] || ! grep -q "^attestation_key_der:" "$T3/run_metadata.txt"; then
+        NEG3="could not plant a different attestation_key_der"
+    else
+        sed -i "s/^attestation_key_der: .*/attestation_key_der: $OTHER/" "$T3/run_metadata.txt"
+        if cmp -s "$GOOD_DIR/run_metadata.txt" "$T3/run_metadata.txt"; then
+            NEG3="planting attestation_key_der did not change run_metadata.txt"
+        else
+            echo "  -- running checks on the mismatched-metadata-key copy (failures expected) --"
+            check_dir "$T3" 2>&1 | sed 's/^/     /'
+            check_dir "$T3" >/dev/null 2>&1
+            if [[ " $FAILED_CHECKS " == *" keymeta "* ]]; then NEG3=""
+            else NEG3="mismatched attestation_key_der was not rejected by check (g) (failed: ${FAILED_CHECKS:-none})"; fi
+        fi
+    fi
+
     # The intentional failures above must not count against the real run.
     FAILURES=$MAIN_FAILURES
     [ -z "$NEG1" ] && PASS "flipped byte in snp_report.bin is rejected" || FAIL "$NEG1"
     [ -z "$NEG2" ] && PASS "mismatched snp_pubkey.der is rejected" || FAIL "$NEG2"
+    [ -z "$NEG3" ] && PASS "mismatched attestation_key_der in run_metadata.txt is rejected" || FAIL "$NEG3"
 fi
 
 echo ""

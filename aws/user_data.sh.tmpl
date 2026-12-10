@@ -90,8 +90,8 @@ step "code at $HEAD"
 # (d) The benchmark, as the ubuntu user (run_benchmark_snp.sh uses sudo for
 # the root-only /dev/sev-guest under MODE=snp).
 step "running run_benchmark_snp.sh"
-sudo -u ubuntu -H env MODE="$MODE" PARALLEL_MODE="$PARALLEL_MODE" EPOCHS="$EPOCHS" \
-  SNPGUEST="$SNPGUEST" bash -c "cd '$H/plosha' && bash run_benchmark_snp.sh" \
+sudo -u ubuntu -H env MODE="$MODE" PARALLEL_MODE="$PARALLEL_MODE" \
+  SNPGUEST="$SNPGUEST" bash -c "cd '$H/plosha' && bash run_benchmark_snp.sh --experiment all --epochs '$EPOCHS'" \
   > "$H/run.log" 2>&1
 CODE=$?
 chown ubuntu:ubuntu "$H/run.log"
