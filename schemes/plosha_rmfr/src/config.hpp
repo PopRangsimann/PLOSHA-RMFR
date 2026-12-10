@@ -102,11 +102,9 @@ constexpr int    ABLATION_EPOCHS        = 30;   // Standardized: all experiments
 // Failure rate used by Experiment 1 (aggregation ablation) when the caller
 // does not pass --failure-rate. It is deliberately higher than
 // DEFAULT_FAILURE_RATE: recovery cost is what separates the ablation variants,
-// and at 5% too few epochs trigger recovery for the variants to be
-// distinguishable. NOTE: this value lies outside the 0.02-0.35 range swept by
-// the failure-rate experiment, so any reported figure using it must say so.
-// Override on the command line for sensitivity analysis.
-constexpr double EXP1_ABLATION_FAILURE_RATE = 0.50;
+// Paper (PLOSHA-RMFR.tex line 3939): sensor sweep is failure-free.
+// Scenario B (fixed 1000 sensors) uses explicit injection_time values instead.
+constexpr double EXP1_ABLATION_FAILURE_RATE = 0.0;
 
 // Mean per-node communication (network) latency used when an experiment models
 // heterogeneous fog capability. Applied only when heterogeneity_ratio > 1, so
