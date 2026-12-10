@@ -1,138 +1,148 @@
 #ifndef PLOSHA_CONFIG_HPP
 #define PLOSHA_CONFIG_HPP
 
-#include <cstddef>
-#include <string>
+// Parameters of PLOSHA-RMFR. Values the paper fixes are cited by tex line;
+// the rest are this prototype's settings, recorded in every run_metadata.txt.
 
-// ============================================================================
-// PLOSHA-RMFR Configuration — All parameters from the paper
-// ============================================================================
+#include "phases.hpp"
+
+#include <string>
+#include <vector>
 
 namespace plosha {
 
-// ---------------------------------------------------------------------------
-// Cryptographic Parameters
-// ---------------------------------------------------------------------------
-constexpr int PAILLIER_KEY_BITS    = 2048;
-constexpr int AES_KEY_BYTES        = 32;   // AES-256
-constexpr int AES_IV_BYTES         = 12;   // GCM standard
-constexpr int AES_TAG_BYTES        = 16;   // GCM tag
-constexpr int MAX_SENSOR_VALUE     = 65535; // Quantized sensor range [0, 65535]
+// --- Cryptography (tex 3811-3814) -----------------------------------------
+constexpr int PAILLIER_KEY_BITS = 2048;
+constexpr int BPV_POOL_SIZE = 2048;    // C(2048,16) > 2^130 blinding subsets
+constexpr int BPV_SUBSET_K = 16;
+constexpr uint32_t D_MAX = 65535;      // d_rid in [0, d_max] (tex 686-696)
 
-// ---------------------------------------------------------------------------
-// Phase II: EWMA Prediction Parameters
-// ---------------------------------------------------------------------------
-constexpr double ALPHA_EWMA        = 0.3;  // Smoothing coefficient α
+// --- Workload (tex 3855-3865) ---------------------------------------------
+constexpr double EPOCH_S = 60.0;            // Delta
+constexpr int REPORTS_PER_SENSOR = 2;       // per epoch (workload intensity)
+constexpr int NUM_EPOCHS = 30;
+constexpr int NUM_RUNS = 30;                // independent runs (tex 3881)
+constexpr int SENSORS_PER_NODE = 100;
+constexpr double HETEROGENEITY_RATIO = 5.0; // max capability ratio 5:1
 
-// Capacity weights (ω_w + ω_q + ω_l = 1)
-constexpr double OMEGA_W           = 1.0 / 3.0;  // Workload weight
-constexpr double OMEGA_Q           = 1.0 / 3.0;  // Queue weight
-constexpr double OMEGA_L           = 1.0 / 3.0;  // Latency weight
+// --- Partitioning (tex 3870, 3936) ----------------------------------------
+constexpr int M_MAX = 16;
+constexpr int M_MAX_SENSITIVITY = 20;       // Exp4 extended sweep only
+constexpr int FIXED_M = 8;
 
-// Risk weights (η₁ + η₂ = 1)
-constexpr double ETA_1             = 0.5;  // Capacity degradation weight
-constexpr double ETA_2             = 0.5;  // Failure exposure weight
+// --- Timing model (seconds) -------------------------------------------------
+// Fog nodes are resource-constrained devices: a node of relative speed 1.0
+// runs at FOG_SPEED_SCALE times the measuring host core, so a service time is
+// measured_cpu / (FOG_SPEED_SCALE * speed_j). KRM and cloud run at host speed.
+constexpr double FOG_SPEED_SCALE = 1.0 / 1000.0;
+constexpr double NET_SENSOR_FOG_S = 0.005;  // mean, spread by heterogeneity
+constexpr double NET_FOG_CLOUD_S = 0.020;
+constexpr double NET_KRM_S = 0.010;
+constexpr double LINK_BYTES_PER_S = 12.5e6; // 100 Mbit/s fog uplink
+constexpr double HEARTBEAT_INTERVAL_S = 1.0;
+constexpr double T_HB_S = 3.0;              // heartbeat timeout
+constexpr double TELEMETRY_INTERVAL_S = 5.0;
+constexpr double TELEMETRY_FRESH_S = 2 * TELEMETRY_INTERVAL_S;
+constexpr double T_CP_S = 2.0;              // checkpoint grace period
+constexpr double T_REC_S = 30.0;            // recovery deadline after epoch end
+constexpr double T_COOL_S = 5.0;
+constexpr int B_MAX = 3;
+constexpr int B_FAIL = 2;
+constexpr double C_MIN = 0.2;
+constexpr int QUEUE_CAPACITY = 64;          // Q_i normalizer (reports)
+constexpr double L_MAX_S = 1.0;             // L_i normalizer; per-report response deadline
+constexpr double SETUP_LEAD_S = 1.0;        // epoch planning/provisioning before t0
+constexpr double SLOT_CLOSE_DELAY_S = 0.25; // closure waits for in-flight reports
+constexpr double RECHECKPOINT_DELAY_S = 0.5;// batching of late inclusions into s+1
+constexpr double ASSESS_INTERVAL_S = 5.0;   // periodic RMFR assessment
+constexpr double DELEGATION_LEAD_S = 0.1;   // a delegated slot must start after this
+constexpr double IW_EPSILON = 1e-9;         // epsilon of I_W (Exp2)
+constexpr double C0 = 0.1;                  // capacity floor c_0 of a_i(t)
 
-// ---------------------------------------------------------------------------
-// Phase III: PLOSHA Aggregation Parameters
-// ---------------------------------------------------------------------------
-constexpr int    M_MAX             = 20;   // Maximum micro-slots per epoch
-constexpr int    FIXED_SLOT_M      = 10;    // Static micro-slot count for Fixed-Slot ablation (M_MAX/2)
+// --- Phase II / IV / V weights --------------------------------------------
+inline PhaseIIWeights phase2Weights() {
+    // alpha, omega_W, omega_Q, omega_L, eta_1, eta_2
+    return {0.3, 1.0 / 3, 1.0 / 3, 1.0 / 3, 0.7, 0.3};
+}
+inline RmfrWeights rmfrWeights() {
+    // rho_1..3, alpha_c, alpha_r, alpha_k, beta_r, lambda_s, lambda_v
+    return {0.5, 0.25, 0.25, 1.0 / 3, 1.0 / 3, 1.0 / 3, 0.7, 0.5, 0.5};
+}
+inline Thresholds initialThresholds() {
+    // [tau_v, tau_r, tau_1, tau_2, tau_3, tau_f]
+    return {0.8, 0.45, 0.2, 0.3, 0.6, 0.2};
+}
+inline AfltoParams afltoParams() {
+    AfltoParams p;
+    p.omega1 = 0.5; p.omega2 = 0.5;
+    p.gamma = 0.8; p.alpha_h = 0.6;
+    p.kappa1 = 1.0 / 3; p.kappa2 = 1.0 / 3; p.kappa3 = 1.0 / 3;
+    p.s_target = 0.95; p.ru_target = 0.3; p.rel_target = 0.9;
+    p.epsilon = 0.01;
+    p.mu = {0.02, 0.02, 0.02, 0.02, 0.02, 0.02};
+    p.lower = {0.50, 0.20, 0.10, 0.15, 0.40, 0.05};
+    p.upper = {0.99, 0.80, 0.40, 0.55, 0.95, 0.50};
+    p.delta_tau = 0.05;
+    return p;
+}
 
-// Optimization weights (λ₁ + λ₂ + λ₃ = 1)
-constexpr double LAMBDA_1          = 1.0 / 3.0;  // Aggregation efficiency
-constexpr double LAMBDA_2          = 1.0 / 3.0;  // Failure exposure
-constexpr double LAMBDA_3          = 1.0 / 3.0;  // Reliability
+// --- Experiment configuration ---------------------------------------------
+enum class SlotPolicy { Adaptive, Fixed, RiskOnly };
+enum class Scheduler { Plosha, Reactive, NoRisk };
 
-// Completeness threshold (initial, adapted by AFLTO)
-constexpr double TAU_V_INIT        = 0.8;
+struct FailureEvent {          // node index crashes at fraction of an epoch
+    int node;
+    double epoch_fraction;
+};
 
-// ---------------------------------------------------------------------------
-// Phase IV: RMFR Recovery Parameters
-// ---------------------------------------------------------------------------
-// Recovery urgency weights (ρ₁ + ρ₂ + ρ₃ = 1)
-constexpr double RHO_1             = 1.0 / 3.0;  // Risk weight
-constexpr double RHO_2             = 1.0 / 3.0;  // Incompleteness weight
-constexpr double RHO_3             = 1.0 / 3.0;  // Unreliability weight
+struct RunConfig {
+    std::string variant = "full_plosha";
+    int num_sensors = 1000;
+    int num_fog_nodes = 10;
+    int num_epochs = NUM_EPOCHS;
+    int reports_per_sensor = REPORTS_PER_SENSOR;
+    double heterogeneity_ratio = HETEROGENEITY_RATIO;
 
-// Recovery escalation thresholds (initial, adapted by AFLTO)
-constexpr double TAU_1_INIT        = 0.3;  // Delegation threshold
-constexpr double TAU_2_INIT        = 0.5;  // Micro-recovery threshold
-constexpr double TAU_3_INIT        = 0.7;  // Failover threshold
-constexpr double TAU_F_INIT        = 0.2;  // Reliability floor
-constexpr double TAU_R_INIT        = 0.6;  // Risk threshold
+    SlotPolicy slot_policy = SlotPolicy::Adaptive;
+    int fixed_m = FIXED_M;
+    int m_max = M_MAX;
+    bool dmc = true;             // durable micro-slot checkpointing
+    bool aflto = true;
+    bool retransmission = true;  // sensor retransmission buffers
+    Scheduler scheduler = Scheduler::Plosha;
 
-// Recovery candidate weights (α_c + α_r + α_k = 1)
-constexpr double ALPHA_C           = 1.0 / 3.0;  // Capacity
-constexpr double ALPHA_R           = 1.0 / 3.0;  // Reliability
-constexpr double ALPHA_K           = 1.0 / 3.0;  // Risk complement
+    // Failures: number of nodes crashed per epoch at a fixed fraction, or an
+    // explicit list applied in every epoch.
+    int failures_per_epoch = 0;
+    double failure_fraction = 0.5;
+    // Probability that a report's link is disrupted until after the
+    // recovery deadline (Exp6); drawn per report from the matched trace.
+    double disruption_fraction = 0.0;
+    // Per-epoch report-rate multiplier and node speed multiplier schedules.
+    int burst_from_epoch = -1;
+    double burst_multiplier = 1.0;
+    int degrade_from_epoch = -1;
+    double degrade_node_fraction = 0.0;
+    double degrade_speed_multiplier = 1.0;
+    // Uniform speed multiplier for every node (Exp4 reduced capacity).
+    double speed_multiplier = 1.0;
+    // Initial reliability of every node (Exp4 elevated risk).
+    double initial_reliability = 1.0;
 
-// Reliability update
-constexpr double BETA_REL          = 0.7;  // Reliability smoothing β_r
-constexpr double LAMBDA_S          = 0.5;  // Success weight
-constexpr double LAMBDA_V          = 0.5;  // Completeness weight
+    // Decrypt every finalized aggregate and compare with ground truth.
+    bool verify_decrypt = true;
+    std::string dataset_path = "../../../dataset/plosha_dataset.csv";
+};
 
-// ---------------------------------------------------------------------------
-// Phase V: AFLTO Parameters
-// ---------------------------------------------------------------------------
-constexpr double GAMMA_HIST        = 0.8;  // History smoothing γ
-constexpr double ALPHA_H           = 0.6;  // History-current fusion α_h
-constexpr double KAPPA_1           = 1.0 / 3.0;  // Score error weight
-constexpr double KAPPA_2           = 1.0 / 3.0;  // Recovery urgency weight
-constexpr double KAPPA_3           = 1.0 / 3.0;  // Reliability error weight
-constexpr double MU_LEARNING       = 0.05; // Learning rate μ_x
-constexpr double SCORE_TARGET      = 0.95; // Target score S̄
-constexpr double OMEGA_SCORE_1     = 0.5;  // Completeness score weight ω₁
-constexpr double OMEGA_SCORE_2     = 0.5;  // Reliability score weight ω₂
-constexpr double DEADBAND_EPSILON  = 0.0;  // Deadband ε (paper Eq. deadband); 0 = disabled
-constexpr double DELTA_TAU         = 0.05; // Min ordering gap δ_τ: τ₁+δ≤τ₂, τ₂+δ≤τ₃
-
-// ---------------------------------------------------------------------------
-// Simulation Defaults
-// ---------------------------------------------------------------------------
-constexpr int    DEFAULT_NUM_SENSORS    = 1000;
-constexpr int    DEFAULT_NUM_FOG_NODES  = 10;
-constexpr int    DEFAULT_NUM_EPOCHS     = 30;
-constexpr double DEFAULT_FAILURE_RATE   = 0.05;  // 5%
-constexpr int    DEFAULT_WORKLOAD_MULT  = 1;
-
-// Failure rate used by Experiment 1's sensor sweep when --failure-rate is not
-// given. Paper (PLOSHA-RMFR.tex line 3939): the sensor sweep is failure-free.
-constexpr double EXP1_ABLATION_FAILURE_RATE = 0.0;
-
-// Mean per-node communication (network) latency used when an experiment models
-// heterogeneous fog capability. Applied only when heterogeneity_ratio > 1, so
-// homogeneous experiments are unaffected. 5 ms is a representative edge-to-fog
-// RTT and is small relative to the 100 ms max_latency normalizer, so it shifts
-// L_i without saturating it.
-constexpr double COMM_LATENCY_MEAN_MS = 5.0;
-
-// ---------------------------------------------------------------------------
-// Experiment Configuration
-// ---------------------------------------------------------------------------
-struct ExperimentConfig {
-    int experiment_id       = 0;      // paper experiment 1-6, or 0 for "all"
-    int num_sensors         = DEFAULT_NUM_SENSORS;
-    int num_fog_nodes       = DEFAULT_NUM_FOG_NODES;
-    int num_epochs          = DEFAULT_NUM_EPOCHS;
-    double failure_rate     = DEFAULT_FAILURE_RATE;
-    // Set by the CLI parser when --failure-rate is supplied, so experiments
-    // carrying their own default can tell "explicitly requested" apart from
-    // "left unset" instead of ignoring the flag outright.
-    bool failure_rate_set   = false;
-    int workload_multiplier = DEFAULT_WORKLOAD_MULT;
-    int forced_micro_slots  = 0;      // 0 = use optimizer; >0 = force m*
-    double failure_injection_time = 0.0; // 0.0 = random time; >0.0 = specific fraction (e.g. 0.25)
-    bool aflto_enabled      = true;
-    bool hierarchical_aggregation = true; // false = skip fog-level hierarchy
-    // Ratio between the most- and least-capable fog node (paper: 5:1).
-    // 1.0 = homogeneous. >1.0 spreads queue capacity and processing latency
-    // across nodes, deterministically.
-    double heterogeneity_ratio = 1.0;
-    // When true, the capacity-aware scheduling decision is applied to routing
-    // (sensors re-associate to the selected fog node). Used by Exp2.
-    bool apply_scheduling_decision = false;
-    std::string output_dir  = ".";
+// Command-line options.
+struct CliOptions {
+    int experiment = 0;          // 1-6, 0 = all
+    std::string variant;         // optional filter (Exp1/3/5/6 variants)
+    int runs = NUM_RUNS;
+    int epochs = NUM_EPOCHS;
+    int threads = 0;             // 0 = hardware concurrency
+    bool smoke = false;          // tiny configuration for tests
+    std::string output_dir = "..";
     std::string dataset_path = "../../../dataset/plosha_dataset.csv";
 };
 

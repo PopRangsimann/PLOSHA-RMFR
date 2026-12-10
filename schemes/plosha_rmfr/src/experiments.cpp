@@ -1,0 +1,580 @@
+#include "experiments.hpp"
+
+#include "metrics.hpp"
+#include "provenance.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <thread>
+#include <tuple>
+
+namespace plosha {
+
+namespace {
+
+std::string num(double v) {
+    std::ostringstream s;
+    s << v;
+    return s.str();
+}
+
+struct Variant {
+    std::string name;
+    SlotPolicy policy;
+    int fixed_m;
+    bool dmc;
+};
+
+// Exp1 (tex 3915-3934).
+const std::vector<Variant> kExp1Variants = {
+    {"flat_epoch", SlotPolicy::Fixed, 1, false},
+    {"fixed_slot", SlotPolicy::Fixed, FIXED_M, false},
+    {"adaptive_slot", SlotPolicy::Adaptive, FIXED_M, false},
+    {"fixed_dmc", SlotPolicy::Fixed, FIXED_M, true},
+    {"full_plosha", SlotPolicy::Adaptive, FIXED_M, true},
+};
+// Exp3/5/6 internal variants (tex 4084-4093, 4281, 4352).
+const std::vector<Variant> kRmfrVariants = {
+    {"rmfr_nodmc", SlotPolicy::Adaptive, FIXED_M, false},
+    {"fixed_dmc", SlotPolicy::Fixed, FIXED_M, true},
+    {"full_rmfr", SlotPolicy::Adaptive, FIXED_M, true},
+};
+
+RunConfig base(const CliOptions& o, int sensors, int nodes) {
+    RunConfig c;
+    c.num_sensors = sensors;
+    c.num_fog_nodes = nodes;
+    c.num_epochs = o.epochs;
+    c.dataset_path = o.dataset_path;
+    return c;
+}
+void apply(RunConfig& c, const Variant& v) {
+    c.variant = v.name;
+    c.slot_policy = v.policy;
+    c.fixed_m = v.fixed_m;
+    c.dmc = v.dmc;
+}
+
+std::vector<int> sensorSweep(bool smoke) {
+    if (smoke) return {500, 1000};
+    return {500, 1000, 2500, 5000, 7500, 10000};
+}
+std::vector<int> failureCounts(bool smoke) {
+    if (smoke) return {1, 2};
+    return {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};  // 2%-20% of 50 nodes
+}
+
+}  // namespace
+
+std::string SweepPoint::variant() const {
+    for (auto& l : labels)
+        if (l.first == "variant") return l.second;
+    return "";
+}
+
+uint64_t runSeed(int r) {
+    uint64_t x = 0x504C4F5348410000ULL + static_cast<uint64_t>(r);
+    x ^= x >> 33;
+    x *= 0xff51afd7ed558ccdULL;
+    x ^= x >> 33;
+    return x;
+}
+
+std::string experimentDir(int e) {
+    switch (e) {
+    case 1: return "exp1_ablation";
+    case 2: return "exp2_scheduling";
+    case 3: return "exp3_recovery";
+    case 4: return "exp4_granularity";
+    case 5: return "exp5_communication";
+    case 6: return "exp6_completeness";
+    }
+    throw std::invalid_argument("experiment must be 1-6");
+}
+
+std::vector<SweepPoint> experimentPoints(int e, const CliOptions& o) {
+    std::vector<SweepPoint> pts;
+    const bool sm = o.smoke;
+    const int big_s = sm ? 1000 : 5000, big_n = sm ? 10 : 50;
+    switch (e) {
+    case 1:
+        // Scenario A: failure-free sensor sweep, 100 sensors per node.
+        for (const auto& v : kExp1Variants)
+            for (int s : sensorSweep(sm)) {
+                SweepPoint p;
+                p.cfg = base(o, s, s / SENSORS_PER_NODE);
+                apply(p.cfg, v);
+                p.labels = {{"scenario", "A"}, {"variant", v.name}, {"sensors", num(s)},
+                            {"fog_nodes", num(s / SENSORS_PER_NODE)}, {"failure_fraction", "none"}};
+                pts.push_back(p);
+            }
+        // Scenario B: 1000 sensors, 10 nodes, one node fails at 25/50/75%.
+        for (const auto& v : kExp1Variants)
+            for (double f : {0.25, 0.50, 0.75}) {
+                SweepPoint p;
+                p.cfg = base(o, 1000, 10);
+                apply(p.cfg, v);
+                p.cfg.failures_per_epoch = 1;
+                p.cfg.failure_fraction = f;
+                p.labels = {{"scenario", "B"}, {"variant", v.name}, {"sensors", "1000"},
+                            {"fog_nodes", "10"}, {"failure_fraction", num(f)}};
+                pts.push_back(p);
+            }
+        break;
+    case 2: {
+        // 5-100 nodes, 100 sensors/node, 5:1, burst x1.5 from epoch 12,
+        // 20% of nodes degraded from epoch 21 (tex 4011-4017).
+        const std::vector<int> fog = sm ? std::vector<int>{5, 10} : std::vector<int>{5, 10, 25, 50, 75, 100};
+        const std::vector<std::pair<std::string, Scheduler>> sch = {
+            {"plosha", Scheduler::Plosha}, {"reactive", Scheduler::Reactive}, {"norisk", Scheduler::NoRisk}};
+        for (auto& [name, s] : sch)
+            for (int n : fog) {
+                SweepPoint p;
+                p.cfg = base(o, n * SENSORS_PER_NODE, n);
+                p.cfg.variant = name;
+                p.cfg.scheduler = s;
+                p.cfg.burst_from_epoch = std::min(12, o.epochs - 1);
+                p.cfg.burst_multiplier = 1.5;
+                p.cfg.degrade_from_epoch = std::min(21, o.epochs - 1);
+                p.cfg.degrade_node_fraction = 0.20;
+                p.cfg.degrade_speed_multiplier = 0.25;
+                p.labels = {{"scenario", "A"}, {"variant", name}, {"fog_nodes", num(n)},
+                            {"sensors", num(n * SENSORS_PER_NODE)}};
+                pts.push_back(p);
+            }
+        break;
+    }
+    case 3:
+        for (bool rt : {true, false})
+            for (const auto& v : kRmfrVariants) {
+                // Scenario A: 5000 sensors, 50 nodes, 1-10 failures at mid-epoch.
+                for (int f : failureCounts(sm)) {
+                    SweepPoint p;
+                    p.cfg = base(o, big_s, big_n);
+                    apply(p.cfg, v);
+                    p.cfg.retransmission = rt;
+                    p.cfg.failures_per_epoch = f;
+                    p.cfg.failure_fraction = 0.5;
+                    p.labels = {{"scenario", "A"}, {"variant", v.name}, {"retransmission", rt ? "on" : "off"},
+                                {"failures", num(f)}, {"failure_ratio", num(static_cast<double>(f) / big_n)},
+                                {"failure_fraction", "0.5"}};
+                    pts.push_back(p);
+                }
+                // Scenario B: 10 nodes, one failure at 25/50/75%.
+                for (double fr : {0.25, 0.50, 0.75}) {
+                    SweepPoint p;
+                    p.cfg = base(o, 1000, 10);
+                    apply(p.cfg, v);
+                    p.cfg.retransmission = rt;
+                    p.cfg.failures_per_epoch = 1;
+                    p.cfg.failure_fraction = fr;
+                    p.labels = {{"scenario", "B"}, {"variant", v.name}, {"retransmission", rt ? "on" : "off"},
+                                {"failures", "1"}, {"failure_ratio", "0.1"}, {"failure_fraction", num(fr)}};
+                    pts.push_back(p);
+                }
+            }
+        break;
+    case 4: {
+        // Operating conditions (tex 4202-4206), 1000 sensors / 10 nodes.
+        struct Cond {
+            const char* name;
+            double burst, speed, rel;
+            int failures;
+        };
+        const std::vector<Cond> conds = {{"stable", 1.0, 1.0, 1.0, 0},
+                                         {"burst", 1.5, 1.0, 1.0, 0},
+                                         {"elevated_risk", 1.0, 1.0, 0.5, 1},
+                                         {"reduced_capacity", 1.0, 0.5, 1.0, 0},
+                                         {"overload_failure", 1.5, 0.5, 1.0, 1}};
+        const int m_hi = sm ? M_MAX : M_MAX_SENSITIVITY;
+        for (const auto& c : conds) {
+            if (sm && std::string(c.name) != "stable" && std::string(c.name) != "overload_failure") continue;
+            auto mk = [&](const std::string& pol, SlotPolicy sp, int m) {
+                SweepPoint p;
+                p.cfg = base(o, 1000, 10);
+                p.cfg.variant = pol;
+                p.cfg.slot_policy = sp;
+                p.cfg.fixed_m = m;
+                p.cfg.dmc = true;
+                if (c.burst != 1.0) {
+                    p.cfg.burst_from_epoch = 0;
+                    p.cfg.burst_multiplier = c.burst;
+                }
+                p.cfg.speed_multiplier = c.speed;
+                p.cfg.initial_reliability = c.rel;
+                p.cfg.failures_per_epoch = c.failures;
+                p.cfg.failure_fraction = 0.5;
+                p.labels = {{"scenario", "A"}, {"condition", c.name}, {"variant", pol},
+                            {"fixed_m", sp == SlotPolicy::Fixed ? num(m) : "auto"}};
+                pts.push_back(p);
+            };
+            for (int m = 1; m <= m_hi; ++m) mk("fixed", SlotPolicy::Fixed, m);
+            mk("risk_only", SlotPolicy::RiskOnly, FIXED_M);
+            mk("adaptive", SlotPolicy::Adaptive, FIXED_M);
+        }
+        break;
+    }
+    case 5:
+        for (const auto& v : kRmfrVariants) {
+            for (int s : sensorSweep(sm)) {
+                SweepPoint p;
+                p.cfg = base(o, s, s / SENSORS_PER_NODE);
+                apply(p.cfg, v);
+                p.labels = {{"scenario", "A"}, {"variant", v.name}, {"sensors", num(s)},
+                            {"fog_nodes", num(s / SENSORS_PER_NODE)}, {"failures", "0"}, {"failure_ratio", "0"}};
+                pts.push_back(p);
+            }
+            for (int f : failureCounts(sm)) {
+                SweepPoint p;
+                p.cfg = base(o, big_s, big_n);
+                apply(p.cfg, v);
+                p.cfg.failures_per_epoch = f;
+                p.cfg.failure_fraction = 0.5;
+                p.labels = {{"scenario", "B"}, {"variant", v.name}, {"sensors", num(big_s)},
+                            {"fog_nodes", num(big_n)}, {"failures", num(f)},
+                            {"failure_ratio", num(static_cast<double>(f) / big_n)}};
+                pts.push_back(p);
+            }
+        }
+        break;
+    case 6:
+        for (const auto& v : kRmfrVariants)
+            for (int f : failureCounts(sm)) {
+                SweepPoint p;
+                p.cfg = base(o, big_s, big_n);
+                apply(p.cfg, v);
+                p.cfg.failures_per_epoch = f;
+                p.cfg.failure_fraction = 0.5;
+                p.cfg.disruption_fraction = 0.001;
+                p.labels = {{"scenario", "A"}, {"variant", v.name}, {"failures", num(f)},
+                            {"failure_ratio", num(static_cast<double>(f) / big_n)}};
+                pts.push_back(p);
+            }
+        break;
+    default:
+        throw std::invalid_argument("experiment must be 1-6");
+    }
+    if (!o.variant.empty()) {
+        std::vector<SweepPoint> kept;
+        for (auto& p : pts)
+            if (p.variant() == o.variant) kept.push_back(p);
+        if (kept.empty()) throw std::invalid_argument("no sweep point has variant " + o.variant);
+        pts = kept;
+    }
+    return pts;
+}
+
+std::vector<ResultSpec> experimentResults(int e) {
+    switch (e) {
+    case 1:
+        return {{"results_scalability.csv", "A",
+                 {"aggregation_latency_ms", "inclusion_latency_ms", "cpu_ms", "fog_cpu_ms", "krm_cpu_ms",
+                  "checkpoint_cpu_ms", "checkpoint_bytes", "m_selected", "e_sum"}},
+                {"results_failure.csv", "B",
+                 {"aggregation_latency_ms", "cpu_ms", "checkpoint_cpu_ms", "checkpoint_bytes", "g_reuse",
+                  "n_due", "n_cp", "n_rec", "n_rec_success", "v_rec", "m_selected", "e_sum"}}};
+    case 2:
+        return {{"results.csv", "",
+                 {"workload_imbalance", "scheduling_latency_ms", "queue_occupancy", "migrations",
+                  "deadline_miss_ratio", "delegations_active", "delegations_standby", "failovers", "e_sum"}}};
+    case 3:
+        return {{"results_failure_rate.csv", "A",
+                 {"detection_latency_ms", "ownership_latency_ms", "key_provisioning_latency_ms",
+                  "restore_latency_ms", "reconstruction_latency_ms", "recovery_latency_ms",
+                  "recovery_deadline_miss", "n_due", "n_cp", "n_rec", "n_rec_success", "v_target", "v_rec",
+                  "e_sum"}},
+                {"results_crash_timing.csv", "B",
+                 {"detection_latency_ms", "ownership_latency_ms", "key_provisioning_latency_ms",
+                  "restore_latency_ms", "reconstruction_latency_ms", "recovery_latency_ms",
+                  "recovery_deadline_miss", "n_due", "n_cp", "n_rec", "n_rec_success", "v_target", "v_rec",
+                  "e_sum"}}};
+    case 4:
+        return {{"results.csv", "",
+                 {"plan_cap", "plan_risk", "plan_a", "plan_b", "m_selected", "c_cp", "c_rec", "j_obs", "j_pred",
+                  "selection_latency_ms", "checkpoint_bytes", "e_sum"}}};
+    case 5:
+        return {{"results_sensors.csv", "A",
+                 {"b_data", "b_coord", "b_rec", "b_total", "storage_bytes", "registration_latency_ms",
+                  "krm_cpu_ms", "bytes_per_included_report", "checkpoint_bytes", "e_sum"}},
+                {"results_recovery.csv", "B",
+                 {"b_data", "b_coord", "b_rec", "b_total", "storage_bytes", "registration_latency_ms",
+                  "krm_cpu_ms", "bytes_per_included_report", "checkpoint_bytes", "e_sum"}}};
+    case 6:
+        return {{"results.csv", "",
+                 {"v_rec", "e_sum", "a_complete", "a_service_090", "a_service_095", "a_service_100",
+                  "frac_complete", "frac_partial_accepted_090", "frac_partial_accepted_095",
+                  "frac_partial_accepted_100", "frac_partial_rejected_090", "frac_partial_rejected_095",
+                  "frac_partial_rejected_100", "frac_uncommitted"}}};
+    }
+    throw std::invalid_argument("experiment must be 1-6");
+}
+
+namespace {
+
+struct RunOutput {
+    std::vector<EpochMetrics> epochs;
+    RunAudit audit;
+    std::vector<InstanceRecord> instances;
+};
+
+// Hard checks every run must pass; a violation aborts the experiment.
+void checkAudit(const RunAudit& a, const RunConfig& c, const std::string& where) {
+    auto fail = [&](const std::string& what) {
+        throw std::runtime_error("hard check failed (" + where + "): " + what);
+    };
+    if (a.nonzero_sum_errors != 0) fail("E_sum != 0 for " + std::to_string(a.nonzero_sum_errors) + " aggregates");
+    if (c.verify_decrypt && a.decrypted_aggregates != a.domain_epochs) fail("not every aggregate was decrypted");
+    if (a.coverage_violations != 0) fail("coverage invariant violated");
+    if (a.auth_failures != 0) fail("authentic reports failed verification");
+    if (a.range_rejections != 0) fail("in-range readings rejected");
+    if (a.infeasible_thresholds != 0) fail("AFLTO thresholds left T");
+    if (a.gen_violations != 0) fail("stale generation registered");
+    if (a.max_activations_per_domain_epoch > a.activation_bound)
+        fail("activations exceed the Phase IV bound");
+    if (a.reports_admitted > a.reports_expected) fail("more admissions than expected reports");
+    if (c.failures_per_epoch == 0 && a.nodes_failed != 0) fail("failure injected in a failure-free run");
+    if (c.failures_per_epoch > 0 && a.nodes_failed != static_cast<int64_t>(c.failures_per_epoch) * c.num_epochs)
+        fail("failure schedule not applied");
+    if (c.failures_per_epoch > 0 && a.failovers == 0) fail("failures injected but no failover happened");
+    if (c.failures_per_epoch == 0 && c.disruption_fraction == 0.0 && a.checkpoints_registered == 0)
+        fail("no checkpoint registered");
+}
+
+std::vector<RunOutput> runPoint(const SweepPoint& p, const CliOptions& o, const SharedContext& ctx) {
+    std::vector<RunOutput> out(static_cast<size_t>(o.runs));
+    std::atomic<int> next{0};
+    std::mutex err_mu;
+    std::string err;
+    int threads = o.threads > 0 ? o.threads : static_cast<int>(std::thread::hardware_concurrency());
+    threads = std::max(1, std::min(threads, o.runs));
+    std::vector<std::thread> pool;
+    for (int t = 0; t < threads; ++t)
+        pool.emplace_back([&]() {
+            for (;;) {
+                const int r = next++;
+                if (r >= o.runs) return;
+                try {
+                    Simulation sim(p.cfg, ctx, runSeed(r));
+                    out[r].epochs = sim.run();
+                    out[r].audit = sim.audit();
+                    out[r].instances = sim.instances();
+                } catch (const std::exception& ex) {
+                    std::lock_guard<std::mutex> g(err_mu);
+                    if (err.empty()) err = "run " + std::to_string(r) + ": " + ex.what();
+                    next = o.runs;
+                }
+            }
+        });
+    for (auto& t : pool) t.join();
+    if (!err.empty()) throw std::runtime_error(err);
+    return out;
+}
+
+std::string labelText(const SweepPoint& p) {
+    std::string s;
+    for (auto& l : p.labels) s += (s.empty() ? "" : " ") + l.first + "=" + l.second;
+    return s;
+}
+
+const char* kAuditCols[] = {"reports_expected", "reports_admitted", "duplicates_rejected", "auth_failures",
+                            "stale_checkpoints_rejected", "checkpoints_registered", "failovers",
+                            "micro_recoveries", "delegations_active", "delegations_standby",
+                            "max_activations_per_domain_epoch", "activation_bound", "domain_epochs",
+                            "nonzero_sum_errors", "decrypted_aggregates", "coverage_violations",
+                            "infeasible_thresholds", "nodes_failed", "unauthorized_reports",
+                            "range_rejections", "no_candidate", "gen_violations", "sum_checks_complete"};
+std::vector<int64_t> auditValues(const RunAudit& a) {
+    return {a.reports_expected, a.reports_admitted, a.duplicates_rejected, a.auth_failures,
+            a.stale_checkpoints_rejected, a.checkpoints_registered, a.failovers, a.micro_recoveries,
+            a.delegations_active, a.delegations_standby, a.max_activations_per_domain_epoch,
+            a.activation_bound, a.domain_epochs, a.nonzero_sum_errors, a.decrypted_aggregates,
+            a.coverage_violations, a.infeasible_thresholds, a.nodes_failed, a.unauthorized_reports,
+            a.range_rejections, a.no_candidate, a.gen_violations, a.sum_checks_complete};
+}
+
+std::string costText(const PartitionCosts& c) {
+    std::ostringstream s;
+    s << std::setprecision(6) << "beta_p=" << c.beta_p << " beta_c=" << c.beta_c << " beta_s=" << c.beta_s
+      << " beta_rec=" << c.beta_rec << " c0=" << c.c0 << " (ms)";
+    return s.str();
+}
+
+std::string hex(const Bytes& b) {
+    static const char* d = "0123456789abcdef";
+    std::string s;
+    for (uint8_t x : b) {
+        s += d[x >> 4];
+        s += d[x & 15];
+    }
+    return s;
+}
+
+// Exp4: empirical oracle and optimality gap (tex 4222-4249). For every
+// matched instance (run r, epoch, domain i) the oracle is the fixed m in
+// [1, m_max] with the lowest measured J_obs; G_opt compares the policy's
+// measured J_obs on the same instance.
+using InstanceMap = std::map<std::tuple<int, int, int>, InstanceRecord>;  // (run, epoch, domain)
+void writeExp4Gap(const std::string& dir, const std::vector<SweepPoint>& pts,
+                  const std::vector<InstanceMap>& inst, int runs) {
+    std::map<std::string, std::vector<size_t>> fixed;
+    std::map<std::string, std::map<std::string, size_t>> policy;
+    for (size_t i = 0; i < pts.size(); ++i) {
+        std::string cond, var;
+        for (auto& l : pts[i].labels) {
+            if (l.first == "condition") cond = l.second;
+            if (l.first == "variant") var = l.second;
+        }
+        if (var == "fixed" && pts[i].cfg.fixed_m <= M_MAX) fixed[cond].push_back(i);
+        if (var == "adaptive" || var == "risk_only") policy[cond][var] = i;
+    }
+    std::ofstream f(dir + "/results_gap.csv");
+    if (!f) throw std::runtime_error("cannot write results_gap.csv");
+    f << "condition,policy,g_opt,std_g_opt,g_opt_median,frac_m_equals_oracle,oracle_m_mean,policy_m_mean,instances,runs\n"
+      << std::setprecision(10);
+    for (auto& [cond, idx] : fixed) {
+        if (static_cast<int>(idx.size()) != M_MAX) throw std::runtime_error("oracle needs every m in [1, m_max]");
+        for (auto& [pol, pi] : policy[cond]) {
+            std::vector<double> run_g;  // run-level mean gap (independent unit)
+            std::vector<double> all_g;
+            double eq = 0, om = 0, pm = 0;
+            int64_t n = 0;
+            for (int r = 0; r < runs; ++r) {
+                double sum = 0;
+                int cnt = 0;
+                for (auto& [key, rec] : inst[pi]) {
+                    if (std::get<0>(key) != r) continue;
+                    double best = std::numeric_limits<double>::infinity();
+                    int best_m = -1;
+                    for (size_t fi : idx) {
+                        auto it = inst[fi].find(key);
+                        if (it == inst[fi].end()) throw std::runtime_error("unmatched Exp4 instance");
+                        if (it->second.j_obs < best) {
+                            best = it->second.j_obs;
+                            best_m = it->second.m;
+                        }
+                    }
+                    if (!(best > 0)) throw std::runtime_error("oracle cost must be positive");
+                    const double g = (rec.j_obs - best) / best;
+                    sum += g;
+                    cnt++;
+                    all_g.push_back(g);
+                    eq += (rec.m == best_m);
+                    om += best_m;
+                    pm += rec.m;
+                    n++;
+                }
+                if (cnt == 0) throw std::runtime_error("no Exp4 instances in run");
+                run_g.push_back(sum / cnt);
+            }
+            double mu = 0;
+            for (double x : run_g) mu += x;
+            mu /= run_g.size();
+            double var = 0;
+            for (double x : run_g) var += (x - mu) * (x - mu);
+            const double sd = run_g.size() > 1 ? std::sqrt(var / (run_g.size() - 1)) : 0.0;
+            std::sort(all_g.begin(), all_g.end());
+            f << cond << "," << pol << "," << mu << "," << sd << "," << all_g[all_g.size() / 2] << ","
+              << eq / n << "," << om / n << "," << pm / n << "," << n << "," << runs << "\n";
+        }
+    }
+}
+
+}  // namespace
+
+void runExperiment(int e, const CliOptions& o, const SharedContext& ctx) {
+    const std::string dir = o.output_dir + "/" + experimentDir(e);
+    std::filesystem::create_directories(dir);
+    const auto pts = experimentPoints(e, o);
+    const auto specs = experimentResults(e);
+    std::vector<MetricsCollector> cols(pts.size());
+    std::vector<InstanceMap> inst(pts.size());
+    std::ofstream audit_f(dir + "/audit.csv");
+    std::ofstream epochs_f(dir + "/epoch_records.csv");
+    if (!audit_f || !epochs_f) throw std::runtime_error("cannot write to " + dir);
+    // Header of the per-epoch records: labels, run, epoch, all result metrics.
+    std::set<std::string> rec_metrics;
+    for (auto& s : specs) rec_metrics.insert(s.metrics.begin(), s.metrics.end());
+    std::vector<std::string> label_names;
+    for (auto& p : pts)
+        for (auto& l : p.labels)
+            if (std::find(label_names.begin(), label_names.end(), l.first) == label_names.end())
+                label_names.push_back(l.first);
+    for (auto& l : label_names) epochs_f << l << ",";
+    epochs_f << "run,epoch";
+    for (auto& m : rec_metrics) epochs_f << "," << m;
+    epochs_f << "\n" << std::setprecision(10);
+    for (auto& l : label_names) audit_f << l << ",";
+    audit_f << "run";
+    for (const char* c : kAuditCols) audit_f << "," << c;
+    audit_f << "\n";
+
+    for (size_t i = 0; i < pts.size(); ++i) {
+        const auto& p = pts[i];
+        std::cout << "[Exp" << e << "] " << (i + 1) << "/" << pts.size() << " " << labelText(p) << std::flush;
+        const auto outs = runPoint(p, o, ctx);
+        for (int r = 0; r < o.runs; ++r) {
+            checkAudit(outs[r].audit, p.cfg, labelText(p) + " run " + std::to_string(r));
+            auto lv = [&](const std::string& name) {
+                for (auto& l : p.labels)
+                    if (l.first == name) return l.second;
+                return std::string();
+            };
+            for (auto& l : label_names) audit_f << lv(l) << ",";
+            audit_f << r;
+            for (int64_t v : auditValues(outs[r].audit)) audit_f << "," << v;
+            audit_f << "\n";
+            for (size_t ep = 0; ep < outs[r].epochs.size(); ++ep) {
+                cols[i].recordEpoch(outs[r].epochs[ep]);
+                for (auto& l : label_names) epochs_f << lv(l) << ",";
+                epochs_f << r << "," << ep;
+                for (auto& m : rec_metrics) {
+                    epochs_f << ",";
+                    if (outs[r].epochs[ep].has(m)) epochs_f << outs[r].epochs[ep].get(m);
+                }
+                epochs_f << "\n";
+            }
+            cols[i].commitRun();
+            if (e == 4)
+                for (auto& rec : outs[r].instances) inst[i][{r, rec.epoch, rec.domain}] = rec;
+        }
+        std::cout << " done\n";
+    }
+    for (auto& s : specs) {
+        std::vector<SweepPointResult> rows;
+        for (size_t i = 0; i < pts.size(); ++i) {
+            bool match = s.scenario.empty();
+            for (auto& l : pts[i].labels)
+                if (l.first == "scenario" && l.second == s.scenario) match = true;
+            if (match) rows.push_back(cols[i].summarize(pts[i].labels));
+        }
+        if (rows.empty()) continue;  // filtered out by --variant
+        MetricsCollector::writeResultsFile(dir + "/" + s.file, s.metrics, rows);
+    }
+    if (e == 4 && o.variant.empty()) writeExp4Gap(dir, pts, inst, o.runs);
+
+    auto kv = baseProvenance("paper Exp" + std::to_string(e) + " (" + experimentDir(e) + ")", o);
+    kv.emplace_back("sweep_points", std::to_string(pts.size()));
+    kv.emplace_back("threads", std::to_string(o.threads));
+    kv.emplace_back("calibrated_costs", costText(ctx.costs));
+    kv.emplace_back("fog_speed_scale", num(FOG_SPEED_SCALE));
+    kv.emplace_back("bpv_pool_k", std::to_string(BPV_POOL_SIZE) + "/" + std::to_string(BPV_SUBSET_K));
+    kv.emplace_back("epoch_s", num(EPOCH_S));
+    kv.emplace_back("reports_per_sensor", std::to_string(REPORTS_PER_SENSOR));
+    kv.emplace_back("m_range", "[1," + std::to_string(M_MAX) + "] fixed_m=" + std::to_string(FIXED_M));
+    kv.emplace_back("timing_s", "T_HB=" + num(T_HB_S) + " T_CP=" + num(T_CP_S) + " T_REC=" + num(T_REC_S) +
+                                    " T_COOL=" + num(T_COOL_S));
+    kv.emplace_back("attestation_key_der", hex(attestationKeyDER()));
+    MetricsCollector::writeRunMetadata(dir, kv);
+}
+
+}  // namespace plosha

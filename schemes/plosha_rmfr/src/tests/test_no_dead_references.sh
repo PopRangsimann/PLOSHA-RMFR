@@ -21,7 +21,12 @@ baseline_flaws_analysis run_exp1.sh run_exp2.sh run_exp2.ps1 run_exp_common.sh
 test_exp_numbering.py PLOSHA-RMFR archive References/GuyPLOSHA
 dataset/iiot_edge_computing_dataset.csv
 dataset/IoTSyn_IIoT_Network_20260404_134500.csv
-schemes/plosha_rmfr/exp1_rerun schemes/plosha_rmfr/output"
+schemes/plosha_rmfr/exp1_rerun schemes/plosha_rmfr/output
+schemes/plosha_rmfr/src/des_engine.cpp schemes/plosha_rmfr/src/plosha.cpp
+schemes/plosha_rmfr/src/rmfr.cpp schemes/plosha_rmfr/src/aflto.cpp
+schemes/plosha_rmfr/src/fog_node.cpp schemes/plosha_rmfr/src/sensor.cpp
+schemes/plosha_rmfr/src/crypto_wrapper.cpp schemes/plosha_rmfr/src/dataset_loader.cpp
+schemes/plosha_rmfr/src/ewma_predictor.cpp schemes/plosha_rmfr/src/tests/test_experiment_config.sh"
 for p in $REMOVED_PATHS; do
     if [ -e "$p" ]; then FAIL "removed path exists again: $p"; else PASS "absent: $p"; fi
 done
@@ -34,7 +39,8 @@ loss_exposure_fraction recovery_frequency convergence_time scheduling_comm_kb
 determineFinalAggregate ecdsaVerify clearMicroSlots sensorsForFog
 totalReadings setActive isActive runSweep runExp3_FailureRate
 runExp4_LossExposure runExp5_RecoveryComm runExp6_AFLTOAblation
-computeAverages writeAblationResultsFile writeSchedulingResultsFile"
+computeAverages writeAblationResultsFile writeSchedulingResultsFile
+DESEngine CryptoWrapper groupByEpoch teeTransform ExperimentConfig"
 SEARCH_PATHS="schemes/plosha_rmfr/src run_benchmark.sh run_benchmark_native.sh"
 for sym in $REMOVED_SYMBOLS; do
     # Exclude this test file itself.

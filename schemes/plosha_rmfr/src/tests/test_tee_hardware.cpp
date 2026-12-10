@@ -1,4 +1,4 @@
-// T8: Verify teeTransform() runs inside a real SGX hardware enclave.
+// T8: Verify report transform() runs inside a real SGX hardware enclave.
 //
 // This binary is meant to be launched ONLY via:
 //   gramine-sgx test_tee_hardware
@@ -10,10 +10,10 @@
 //   1. /dev/attestation is mounted → Gramine-SGX is active
 //   2. /dev/attestation/my_target_info returns exactly 512 bytes of non-zero
 //      TARGETINFO → real SGX hardware, not simulation
-//   3. teeTransform(AES-decrypt + Paillier-encrypt) executes correctly inside
+//   3. the report transformation (AES-GCM decrypt + Paillier encrypt) runs inside
 //      the enclave, producing a decryptable ciphertext
 
-#include "../crypto_wrapper.hpp"
+#include "../crypto.hpp"
 #include "../config.hpp"
 #include "assert.hpp"
 
@@ -75,39 +75,33 @@ int main() {
     }
 
     // ---------------------------------------------------------
-    // [3] teeTransform executes correctly inside the enclave
+    // [3] report transform executes correctly inside the enclave
     // ---------------------------------------------------------
-    TEST_SECTION("teeTransform() runs and produces correct ciphertext inside enclave");
+    TEST_SECTION("report transform() runs and produces correct ciphertext inside enclave");
     {
-        CryptoWrapper crypto;
-        crypto.generatePaillierKeys();
+        PaillierKeyPair kp(PAILLIER_KEY_BITS, 256, BPV_SUBSET_K);
+        PaillierOps ops(kp.pub());
 
-        // Known plaintext
-        const uint32_t PLAINTEXT = 0xDEADBEEFu;
-        uint8_t plain_bytes[sizeof(uint32_t)];
-        std::memcpy(plain_bytes, &PLAINTEXT, sizeof(uint32_t));
+        // Sensor side: AES-256-GCM over a reading with context AAD.
+        const uint32_t PLAINTEXT = 0xBEEFu;  // within [0, d_max]
+        Bytes key = randomBytes(32), aad = {1, 2, 3, 4};
+        auto nonce = makeNonce(1, 1);
+        Bytes pt;
+        putU32(pt, PLAINTEXT);
+        Bytes ct = aeadEncrypt(key, nonce, aad, pt);
 
-        // Sensor side: AES-GCM encrypt
-        auto aes_key = crypto.generateAESKey();
-        AESCiphertext aes_ct = crypto.aesEncrypt(aes_key, plain_bytes, sizeof(uint32_t));
-
-        // TEE boundary: AES-GCM decrypt → Paillier encrypt
-        // This is the exact path the benchmark uses for every sensor reading.
-        PaillierCiphertext pct = crypto.teeTransform(aes_key, aes_ct);
-
-        // Verify by decrypting the Paillier ciphertext
-        uint64_t recovered = crypto.paillierDecrypt(pct);
-        ASSERT_EQ(recovered, (uint64_t)PLAINTEXT,
-                  "teeTransform plaintext round-trips correctly inside enclave");
-
-        // Paillier is randomized: a second encryption of the same value must
-        // differ in ciphertext (proves crypto is live, not a stub returning zeros)
-        PaillierCiphertext pct2 = crypto.teeTransform(aes_key, aes_ct);
-        ASSERT(BN_cmp(pct.value, pct2.value) != 0,
-               "two teeTransform ciphertexts differ (Paillier randomness live inside enclave)");
-
-        std::cout << "  info: teeTransform decrypts to 0x" << std::hex << recovered
-                  << std::dec << " (== 0xdeadbeef)\n";
+        // TEE boundary: AES-GCM decrypt -> Paillier encrypt (fresh randomness).
+        auto transform = [&]() {
+            Bytes out;
+            if (!aeadDecrypt(key, nonce, aad, ct, out)) return BnPtr();
+            uint32_t v = out[0] | (out[1] << 8) | (out[2] << 16) | (uint32_t(out[3]) << 24);
+            return ops.encrypt(v);
+        };
+        BnPtr c1 = transform(), c2 = transform();
+        ASSERT(c1 && c2, "AES-GCM authentication succeeded inside the enclave");
+        const uint64_t recovered = kp.decrypt(c1.get());
+        ASSERT_EQ(recovered, (uint64_t)PLAINTEXT, "transform round-trips inside the enclave");
+        ASSERT(BN_cmp(c1.get(), c2.get()) != 0, "two transforms differ (fresh Paillier randomness)");
     }
 
     TEST_RESULT();
