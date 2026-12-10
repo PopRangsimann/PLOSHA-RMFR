@@ -37,8 +37,6 @@ constexpr double ETA_2             = 0.5;  // Failure exposure weight
 // Phase III: PLOSHA Aggregation Parameters
 // ---------------------------------------------------------------------------
 constexpr int    M_MAX             = 20;   // Maximum micro-slots per epoch
-constexpr double BETA_T            = 0.001; // Per-micro-slot overhead (seconds)
-constexpr double ECDSA_VERIFY_MS   = 0.055; // Measured: 18080 verify/s on i5-10600 (openssl speed ecdsap256)
 constexpr int    FIXED_SLOT_M      = 10;    // Static micro-slot count for Fixed-Slot ablation (M_MAX/2)
 
 // Optimization weights (λ₁ + λ₂ + λ₃ = 1)
@@ -97,16 +95,10 @@ constexpr int    DEFAULT_NUM_FOG_NODES  = 10;
 constexpr int    DEFAULT_NUM_EPOCHS     = 30;
 constexpr double DEFAULT_FAILURE_RATE   = 0.05;  // 5%
 constexpr int    DEFAULT_WORKLOAD_MULT  = 1;
-constexpr int    ABLATION_EPOCHS        = 30;   // Standardized: all experiments use 30 epochs
 
-// Failure rate used by Experiment 1 (aggregation ablation) when the caller
-// does not pass --failure-rate. It is deliberately higher than
-// DEFAULT_FAILURE_RATE: recovery cost is what separates the ablation variants,
-// and at 5% too few epochs trigger recovery for the variants to be
-// distinguishable. NOTE: this value lies outside the 0.02-0.35 range swept by
-// the failure-rate experiment, so any reported figure using it must say so.
-// Override on the command line for sensitivity analysis.
-constexpr double EXP1_ABLATION_FAILURE_RATE = 0.50;
+// Failure rate used by Experiment 1's sensor sweep when --failure-rate is not
+// given. Paper (PLOSHA-RMFR.tex line 3939): the sensor sweep is failure-free.
+constexpr double EXP1_ABLATION_FAILURE_RATE = 0.0;
 
 // Mean per-node communication (network) latency used when an experiment models
 // heterogeneous fog capability. Applied only when heterogeneity_ratio > 1, so
@@ -119,7 +111,7 @@ constexpr double COMM_LATENCY_MEAN_MS = 5.0;
 // Experiment Configuration
 // ---------------------------------------------------------------------------
 struct ExperimentConfig {
-    int experiment_id       = 0;      // 1-9, or 0 for "all"
+    int experiment_id       = 0;      // paper experiment 1-6, or 0 for "all"
     int num_sensors         = DEFAULT_NUM_SENSORS;
     int num_fog_nodes       = DEFAULT_NUM_FOG_NODES;
     int num_epochs          = DEFAULT_NUM_EPOCHS;
@@ -133,19 +125,15 @@ struct ExperimentConfig {
     double failure_injection_time = 0.0; // 0.0 = random time; >0.0 = specific fraction (e.g. 0.25)
     bool aflto_enabled      = true;
     bool hierarchical_aggregation = true; // false = skip fog-level hierarchy
-    // --- Heterogeneity experiment (Exp10) ---
-    // Ratio between the most- and least-capable fog node. 1.0 = homogeneous
-    // (every node identical, as in all other experiments). >1.0 spreads queue
-    // capacity and processing latency across nodes, deterministically.
+    // Ratio between the most- and least-capable fog node (paper: 5:1).
+    // 1.0 = homogeneous. >1.0 spreads queue capacity and processing latency
+    // across nodes, deterministically.
     double heterogeneity_ratio = 1.0;
-    // When true, the capacity-aware scheduling decision is APPLIED to routing
-    // (sensors re-associate to the selected fog node) instead of being computed
-    // and discarded. Off everywhere except Exp10, so no existing experiment's
-    // behaviour or published numbers change.
+    // When true, the capacity-aware scheduling decision is applied to routing
+    // (sensors re-associate to the selected fog node). Used by Exp2.
     bool apply_scheduling_decision = false;
     std::string output_dir  = ".";
     std::string dataset_path = "../../../dataset/plosha_dataset.csv";
-    bool skip_native_exp8   = false;
 };
 
 } // namespace plosha

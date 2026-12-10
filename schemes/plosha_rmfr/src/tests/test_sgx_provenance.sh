@@ -16,17 +16,18 @@ echo "  T1+T6: SGX Provenance Check"
 echo "  output_dir: $OUTPUT_DIR"
 echo "========================================"
 
-# Directories written by the SGX run (--experiment all --skip-native-exp8).
-# exp1_ablation_aggregation excluded: --skip-native-exp8 intentionally skips it
-#   in the SGX run, so it retains native metadata by design.
-# exp7_heterogeneity excluded: legacy experiment not in the current benchmark.
-SGX_DIRS="exp2_scheduling_efficiency exp3_failure_rate exp3_workload_intensity \
-          exp4_loss_exposure exp5_recovery_comm exp6_aflto_ablation"
+# Every PLOSHA experiment directory written by the enclave run. A missing
+# directory is a failure, not a skip, so a partial run cannot pass.
+SGX_DIRS="exp1_ablation_aggregation exp2_scheduling_efficiency"
 
 METADATA_FILES=""
 for d in $SGX_DIRS; do
     f="$OUTPUT_DIR/$d/run_metadata.txt"
-    [ -f "$f" ] && METADATA_FILES="$METADATA_FILES $f"
+    if [ -f "$f" ]; then
+        METADATA_FILES="$METADATA_FILES $f"
+    else
+        FAIL "missing $f"
+    fi
 done
 
 if [ -z "$METADATA_FILES" ]; then

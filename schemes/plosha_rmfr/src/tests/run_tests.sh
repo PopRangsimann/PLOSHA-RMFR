@@ -89,6 +89,9 @@ if [ "$MODE" != "--sgx-only" ]; then
     # ---------------------------------------------------------
     run_test "T9: Experiment configuration (variants, scale, seeds)" \
         "bash test_experiment_config.sh"
+
+    run_test "T10: No references to removed items" \
+        "bash test_no_dead_references.sh"
 fi
 
 # ---------------------------------------------------------

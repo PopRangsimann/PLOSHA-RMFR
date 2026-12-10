@@ -100,7 +100,6 @@ void CryptoWrapper::generateECDSAKeys() {
 AESCiphertext CryptoWrapper::aesEncrypt(const std::vector<uint8_t> &key,
                                         const uint8_t *plaintext,
                                         size_t plaintext_len) {
-  auto start = std::chrono::high_resolution_clock::now();
 
   AESCiphertext ct;
   ct.iv.resize(AES_IV_BYTES);
@@ -125,15 +124,11 @@ AESCiphertext CryptoWrapper::aesEncrypt(const std::vector<uint8_t> &key,
   EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, AES_TAG_BYTES, ct.tag.data());
   EVP_CIPHER_CTX_free(ctx);
 
-  auto end = std::chrono::high_resolution_clock::now();
-  last_aes_enc_us_ =
-      std::chrono::duration<double, std::micro>(end - start).count();
   return ct;
 }
 
 std::vector<uint8_t> CryptoWrapper::aesDecrypt(const std::vector<uint8_t> &key,
                                                const AESCiphertext &ct) {
-  auto start = std::chrono::high_resolution_clock::now();
 
   std::vector<uint8_t> plaintext(ct.ciphertext.size());
   EVP_CIPHER_CTX *ctx = EVP_CIPHER_CTX_new();
@@ -159,9 +154,6 @@ std::vector<uint8_t> CryptoWrapper::aesDecrypt(const std::vector<uint8_t> &key,
         "AES-GCM decryption failed (authentication error)");
   }
 
-  auto end = std::chrono::high_resolution_clock::now();
-  last_aes_dec_us_ =
-      std::chrono::duration<double, std::micro>(end - start).count();
   return plaintext;
 }
 
@@ -169,7 +161,6 @@ std::vector<uint8_t> CryptoWrapper::aesDecrypt(const std::vector<uint8_t> &key,
 // Paillier Operations
 // ---------------------------------------------------------------------------
 PaillierCiphertext CryptoWrapper::paillierEncrypt(uint32_t plaintext) {
-  auto start = std::chrono::high_resolution_clock::now();
 
   PaillierCiphertext ct;
   BIGNUM *m = BN_new();
@@ -177,37 +168,26 @@ PaillierCiphertext CryptoWrapper::paillierEncrypt(uint32_t plaintext) {
   paillier_.Encrypt(ct.value, m);
   BN_free(m);
 
-  auto end = std::chrono::high_resolution_clock::now();
-  last_paillier_enc_us_ =
-      std::chrono::duration<double, std::micro>(end - start).count();
   return ct;
 }
 
 uint64_t CryptoWrapper::paillierDecrypt(const PaillierCiphertext &ct) {
-  auto start = std::chrono::high_resolution_clock::now();
 
   BIGNUM *m = BN_new();
   paillier_.Decrypt(m, ct.value);
   uint64_t result = BN_get_word(m);
   BN_free(m);
 
-  auto end = std::chrono::high_resolution_clock::now();
-  last_paillier_dec_us_ =
-      std::chrono::duration<double, std::micro>(end - start).count();
   return result;
 }
 
 PaillierCiphertext
 CryptoWrapper::paillierAggregate(const PaillierCiphertext &c1,
                                  const PaillierCiphertext &c2) {
-  auto start = std::chrono::high_resolution_clock::now();
 
   PaillierCiphertext result;
   paillier_.Aggregate(result.value, c1.value, c2.value);
 
-  auto end = std::chrono::high_resolution_clock::now();
-  last_paillier_agg_us_ =
-      std::chrono::duration<double, std::micro>(end - start).count();
   return result;
 }
 
@@ -235,7 +215,6 @@ PaillierCiphertext CryptoWrapper::aggregateMultiple(
 PaillierCiphertext
 CryptoWrapper::teeTransform(const std::vector<uint8_t> &aes_key,
                             const AESCiphertext &aes_ct) {
-  auto start = std::chrono::high_resolution_clock::now();
 
   // Step 1: AES-GCM decrypt inside "TEE boundary"
   std::vector<uint8_t> plaintext = aesDecrypt(aes_key, aes_ct);
@@ -249,9 +228,6 @@ CryptoWrapper::teeTransform(const std::vector<uint8_t> &aes_key,
   // Step 3: Paillier encrypt
   PaillierCiphertext ct = paillierEncrypt(value);
 
-  auto end = std::chrono::high_resolution_clock::now();
-  last_tee_transform_us_ =
-      std::chrono::duration<double, std::micro>(end - start).count();
   return ct;
 }
 
@@ -314,7 +290,6 @@ double CryptoWrapper::calibrateBetaT(int num_trials) {
 // ECDSA Operations
 // ---------------------------------------------------------------------------
 void CryptoWrapper::ecdsaSign(const std::string &message) {
-  auto start = std::chrono::high_resolution_clock::now();
 
   if (last_signature_) {
     ecdsa_.FreeSignature(last_signature_);
@@ -322,15 +297,7 @@ void CryptoWrapper::ecdsaSign(const std::string &message) {
   last_signature_ = ecdsa_.CreateSignature();
   ecdsa_.Sign(last_signature_, message, ecdsa_priv_key_);
 
-  auto end = std::chrono::high_resolution_clock::now();
-  last_ecdsa_sign_us_ =
-      std::chrono::duration<double, std::micro>(end - start).count();
 }
 
-bool CryptoWrapper::ecdsaVerify(const std::string &message) {
-  if (!last_signature_)
-    return false;
-  return ecdsa_.Verify(message, last_signature_, ecdsa_pub_key_);
-}
 
 } // namespace plosha

@@ -5,19 +5,6 @@
 
 namespace plosha {
 
-// Phase V Step 1: Determine final aggregate
-PaillierCiphertext AFLTOEngine::determineFinalAggregate(
-    const PaillierCiphertext& C_agg,
-    const PaillierCiphertext& C_agg_recovered,
-    bool completeness_flag, bool recovery_success) {
-    // If complete, use original aggregate
-    if (completeness_flag) return C_agg;
-    // If recovery succeeded, use recovered
-    if (recovery_success) return C_agg_recovered;
-    // Otherwise, use best-effort original
-    return C_agg;
-}
-
 // Phase V Step 1b: Sign and commit (real ECDSA signature, timed)
 void AFLTOEngine::signAndCommit(CryptoWrapper& crypto,
                                  const std::string& transaction_data) {

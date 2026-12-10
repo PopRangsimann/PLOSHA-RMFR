@@ -42,9 +42,7 @@ public:
     const std::map<int, int>& sensorToFog() const { return sensor_to_fog_; }
 
     // List of sensor IDs assigned to a fog node
-    std::vector<int> sensorsForFog(int fog_id) const;
 
-    int totalReadings() const { return static_cast<int>(readings_.size()); }
 
 private:
     std::vector<SensorReading> readings_;

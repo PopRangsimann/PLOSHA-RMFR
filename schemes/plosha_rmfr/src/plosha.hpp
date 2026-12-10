@@ -44,8 +44,7 @@ public:
                                 double beta_t_calibrated,
                                 double tau_v,
                                 double reliability,
-                                int forced_m_star = 0,
-                                bool hierarchical = true);  // false = skip fog-level hierarchy
+                                int forced_m_star = 0);
 };
 
 } // namespace plosha

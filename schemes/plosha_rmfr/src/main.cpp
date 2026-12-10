@@ -3,16 +3,17 @@
 #include <iostream>
 #include <string>
 #include <cstring>
+#include <exception>
 
 using namespace plosha;
 
 void printUsage(const char* prog) {
-    std::cout << "Usage: " << prog << " --experiment <1-10|all> [options]\n"
+    std::cout << "Usage: " << prog << " --experiment <N|all> [options]\n"
               << "\nOptions:\n"
-              << "  --experiment <N|all>   Experiment number (1-10) or 'all'\n"
+              << "  --experiment <N|all>   Paper experiment number (1-6) or 'all'\n"
               << "  --sensors <N>          Number of sensors (default: 1000)\n"
               << "  --fog-nodes <N>        Number of fog nodes (default: 10)\n"
-              << "  --epochs <N>           Number of epochs (default: 10)\n"
+              << "  --epochs <N>           Number of epochs (default: 30)\n"
               << "  --failure-rate <F>     Failure rate 0.0-1.0 (default: 0.05)\n"
               << "  --dataset <PATH>       Path to plosha_dataset.csv\n"
               << "  --output <DIR>         Output directory (default: ..)\n"
@@ -49,8 +50,6 @@ int main(int argc, char* argv[]) {
             config.dataset_path = argv[++i];
         } else if (arg == "--output" && i + 1 < argc) {
             config.output_dir = argv[++i];
-        } else if (arg == "--skip-native-exp8") {
-            config.skip_native_exp8 = true;
         } else {
             std::cerr << "Unknown argument: " << arg << "\n";
             printUsage(argv[0]);
@@ -76,12 +75,15 @@ int main(int argc, char* argv[]) {
               << "========================================\n\n";
 
     DESEngine engine;
-
-    if (run_all) {
-        engine.runAll(config);
-    } else {
-        engine.runExperiment(config);
+    try {
+        if (run_all) {
+            engine.runAll(config);
+        } else {
+            engine.runExperiment(config);
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "[DES] ERROR: " << e.what() << "\n";
+        return 1;
     }
-
     return 0;
 }

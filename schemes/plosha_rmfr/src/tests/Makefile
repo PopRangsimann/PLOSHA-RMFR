@@ -1,5 +1,5 @@
 CXX      = g++
-CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -pthread -I..
+CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I..
 LIBS     = -lssl -lcrypto -lpthread
 
 SRCDIR   = ..
