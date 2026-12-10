@@ -11,6 +11,8 @@
 #   [3] the real plosha_rmfr binary (--smoke, native) writes
 #       results_manifest.txt + .sig signed by the key recorded as
 #       attestation_key_der, and tampering with its output is detected
+#   [5] aws/verify_full_run.sh on synthetic A (SNP) / B (native) trees passes,
+#       and FAILS when a tree lacks its own calibration or both share one
 #   [4] test_tee_hardware_snp.sh, driven by a synthetic SEV-SNP evidence set
 #       and a stand-in snpguest (TEST DOUBLE: it only accepts reports listed
 #       as genuine; the real AMD signature check runs on the SNP instance),
@@ -109,17 +111,33 @@ echo ""
 echo "[3] real binary: signed results manifest"
 # ---------------------------------------------------------
 NATIVE="$WORK/native"
+# Two calibrations, as the native twin and the SNP guest would each measure.
+CAL_NATIVE="$WORK/cal_native.txt"; CAL_SNP="$WORK/cal_snp.txt"
 if ! (cd "$SRC_DIR" && make -s >/dev/null); then
     FAIL "plosha_rmfr build failed"
+elif ! "$SRC_DIR/plosha_rmfr" --calibrate "$CAL_NATIVE" > "$WORK/cal1.log" 2>&1 \
+     || ! "$SRC_DIR/plosha_rmfr" --calibrate "$CAL_SNP" > "$WORK/cal2.log" 2>&1; then
+    FAIL "plosha_rmfr --calibrate failed: $(tail -2 "$WORK/cal1.log" "$WORK/cal2.log" | tr '\n' ' ')"
 elif ! "$SRC_DIR/plosha_rmfr" --experiment 2 --smoke --runs 1 --epochs 3 --threads 2 \
+        --calibration "$CAL_NATIVE" \
         --dataset "$ROOT_DIR/dataset/plosha_dataset.csv" --output "$NATIVE" > "$WORK/run.log" 2>&1; then
     FAIL "plosha_rmfr --experiment 2 --smoke failed: $(tail -3 "$WORK/run.log" | tr '\n' ' ')"
 fi
 D="$NATIVE/exp2_scheduling"
+p1363_to_der() {  # p1363_to_der <64-byte r||s> <out.der>; fails on any other size
+    [ -s "$1" ] && [ "$(wc -c < "$1" | tr -d ' ')" -eq 64 ] || return 1
+    local h; h=$(od -An -tx1 -v "$1" | tr -d ' \n')
+    printf 'asn1=SEQUENCE:sig\n[sig]\nr=INTEGER:0x%s\ns=INTEGER:0x%s\n' "${h:0:64}" "${h:64:64}" > "$2.cnf"
+    openssl asn1parse -genconf "$2.cnf" -out "$2" -noout >/dev/null 2>&1
+}
+der_to_p1363() {  # der_to_p1363 <DER ECDSA signature> <out r||s>
+    openssl asn1parse -inform DER -in "$1" | grep -o 'INTEGER *:[0-9A-F]*' | sed 's/.*://' \
+        | while read -r h; do printf '%64s' "$h" | tr ' ' 0; done | xxd -r -p > "$2"
+}
 check_manifest() {  # check_manifest <dir> <pubkey.der>; prints the failed parts
-    local d=$1 key=$2 bad=""
-    openssl dgst -sha256 -verify "$key" -keyform DER -signature "$d/results_manifest.sig" \
-        "$d/results_manifest.txt" >/dev/null 2>&1 || bad="$bad signature"
+    local d=$1 key=$2 bad="" der="$WORK/cm.$RANDOM.der"
+    { p1363_to_der "$d/results_manifest.sig" "$der" && openssl dgst -sha256 -verify "$key" -keyform DER \
+        -signature "$der" "$d/results_manifest.txt" >/dev/null 2>&1; } || bad="$bad signature"
     (cd "$d" && sha256sum -c --strict --quiet results_manifest.txt >/dev/null 2>&1) || bad="$bad hashes"
     local extra
     extra=$(LC_ALL=C comm -13 <(cut -c67- "$d/results_manifest.txt" | LC_ALL=C sort) \
@@ -138,7 +156,12 @@ if [ -s "$D/run_metadata.txt" ]; then
     else
         FAIL "attestation_key_der is not a DER public key"
     fi
-    for f in results.csv run_metadata.txt epoch_records.csv audit.csv; do
+    SIGLEN=$(wc -c < "$D/results_manifest.sig" | tr -d ' ')
+    [ "$SIGLEN" -eq 64 ] && PASS "results_manifest.sig is 64 bytes (P1363 r||s)" \
+        || FAIL "results_manifest.sig is $SIGLEN bytes (expected 64, P1363)"
+    cmp -s "$D/calibration.txt" "$CAL_NATIVE" && PASS "calibration.txt is a byte copy of the --calibration file" \
+        || FAIL "calibration.txt missing or differs from the --calibration file"
+    for f in results.csv run_metadata.txt epoch_records.csv audit.csv calibration.txt; do
         grep -q "  $f\$" "$D/results_manifest.txt" 2>/dev/null && PASS "manifest lists $f" \
             || FAIL "manifest does not list $f"
     done
@@ -221,9 +244,10 @@ MEAS=$(openssl rand -hex 48)
 SYN="$WORK/syn"; mkdir -p "$SYN/snp_certs"; echo vlek > "$SYN/snp_certs/vlek.pem"
 printf '# synthetic\nmeasurement: %s\n' "$MEAS" > "$WORK/expected.txt"
 
-make_snp_dir() {  # make_snp_dir <native exp dir> <dest>: synthetic SNP evidence
+make_snp_dir() {  # make_snp_dir <native exp dir> <dest> <calibration>: synthetic SNP evidence
     local src=$1 d=$2
     cp -r "$src" "$d"; rm -f "$d/results_manifest.txt" "$d/results_manifest.sig"
+    cp "$3" "$d/calibration.txt"; cp "$3" "$(dirname "$d")/calibration_snp.txt"
     openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$WORK/priv.pem" 2>/dev/null
     openssl pkey -in "$WORK/priv.pem" -pubout -outform DER -out "$d/snp_pubkey.der" 2>/dev/null
     local rd; rd=$(openssl dgst -sha512 -binary "$d/snp_pubkey.der" | xxd -p | tr -d '\n')
@@ -249,7 +273,8 @@ attestation_latency_us: 1234.5
 META
     (cd "$d" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > "$WORK/m.txt" \
         && mv "$WORK/m.txt" results_manifest.txt)
-    openssl dgst -sha256 -sign "$WORK/priv.pem" -out "$d/results_manifest.sig" "$d/results_manifest.txt"
+    openssl dgst -sha256 -sign "$WORK/priv.pem" -out "$WORK/sig.der" "$d/results_manifest.txt"
+    der_to_p1363 "$WORK/sig.der" "$d/results_manifest.sig"   # crypto.hpp writes r||s
 }
 
 run_snp_test() {  # run_snp_test <output dir> <expected file> <log>; returns its exit code
@@ -259,13 +284,16 @@ run_snp_test() {  # run_snp_test <output dir> <expected file> <log>; returns its
 }
 
 if [ -d "$D" ]; then
-    make_snp_dir "$D" "$SYN/exp2_scheduling"
+    make_snp_dir "$D" "$SYN/exp2_scheduling" "$CAL_SNP"
     if run_snp_test "$SYN" "$WORK/expected.txt" "$WORK/syn.log"; then
         PASS "consistent synthetic evidence: test_tee_hardware_snp.sh exits 0"
     else
         FAIL "consistent synthetic evidence rejected:"; grep 'FAIL' "$WORK/syn.log" >&2
     fi
-    for c in "(g) snp_pubkey.der == attestation_key_der" "(h) results_manifest.sig verifies" \
+    for c in "(g) snp_pubkey.der == attestation_key_der" "(h) results_manifest.sig (P1363) verifies" \
+             "(j) calibration.txt == calibration_snp.txt" \
+             "calibration other than the tree's own is rejected" \
+             "signature that is not 64-byte P1363 is rejected" \
              "(h) every listed hash matches" "(h) no unlisted files" "(i) measurement == expected" \
              "flipped byte in snp_report.bin is rejected" "mismatched snp_pubkey.der is rejected" \
              "mismatched attestation_key_der in run_metadata.txt is rejected" \
@@ -294,6 +322,50 @@ if [ -d "$D" ]; then
     fi
 else
     FAIL "no native output to build synthetic evidence from"
+fi
+
+# ---------------------------------------------------------
+echo ""
+echo "[5] aws/verify_full_run.sh on synthetic A/B trees"
+# ---------------------------------------------------------
+VFR="$ROOT_DIR/aws/verify_full_run.sh"
+build_trees() {  # build_trees <root>: A = synthetic SNP tree, B = native tree
+    local r=$1
+    mkdir -p "$r/A/plosha/schemes" "$r/B/plosha/schemes/plosha_rmfr"
+    cp -r "$SYN" "$r/A/plosha/schemes/plosha_rmfr"
+    cp -r "$D" "$r/B/plosha/schemes/plosha_rmfr/"
+    cp "$CAL_NATIVE" "$r/B/plosha/schemes/plosha_rmfr/calibration_native.txt"
+    sed -i 's/^git_commit: .*/git_commit: 0123abc/' "$r/B/plosha/schemes/plosha_rmfr/exp2_scheduling/run_metadata.txt"
+    echo 0 > "$r/A/EXIT_CODE"; echo 0 > "$r/B/EXIT_CODE"
+}
+run_vfr() {  # run_vfr <root> <log>
+    PATH="$FAKEBIN:$PATH" SNPGUEST="$FAKEBIN/snpguest" PLOSHA_EXP_DIRS=exp2_scheduling \
+        EXPECTED_MEASUREMENT_FILE="$WORK/expected.txt" bash "$VFR" "$1" > "$2" 2>&1
+}
+if [ -d "$SYN/exp2_scheduling" ] && ! cmp -s "$CAL_NATIVE" "$CAL_SNP"; then
+    build_trees "$WORK/vfr_ok"
+    if run_vfr "$WORK/vfr_ok" "$WORK/vfr_ok.log" && grep -q '^FULL RUN VERIFIED' "$WORK/vfr_ok.log"; then
+        PASS "consistent A/B trees: FULL RUN VERIFIED"
+    else
+        FAIL "consistent A/B trees rejected:"; grep 'FAIL' "$WORK/vfr_ok.log" >&2
+    fi
+    build_trees "$WORK/vfr_nocal"; rm "$WORK/vfr_nocal/B/plosha/schemes/plosha_rmfr/calibration_native.txt"
+    if run_vfr "$WORK/vfr_nocal" "$WORK/vfr_nocal.log"; then FAIL "B without its calibration passed"
+    elif grep -q 'FAIL: missing calibration file' "$WORK/vfr_nocal.log"; then PASS "B without its calibration -> FAIL [6]"
+    else FAIL "B without its calibration failed, but not on check [6]"; fi
+    build_trees "$WORK/vfr_shared"; B_OUT="$WORK/vfr_shared/B/plosha/schemes/plosha_rmfr"
+    cp "$CAL_SNP" "$B_OUT/calibration_native.txt"; cp "$CAL_SNP" "$B_OUT/exp2_scheduling/calibration.txt"
+    if run_vfr "$WORK/vfr_shared" "$WORK/vfr_shared.log"; then FAIL "A and B sharing one calibration passed"
+    elif grep -q 'FAIL: A and B share a byte-identical calibration' "$WORK/vfr_shared.log"; then
+        PASS "A and B sharing one calibration -> FAIL [6]"
+    else FAIL "shared calibration failed, but not on the byte-identical check"; fi
+    build_trees "$WORK/vfr_stale"; echo "# other" >> "$WORK/vfr_stale/B/plosha/schemes/plosha_rmfr/calibration_native.txt"
+    if run_vfr "$WORK/vfr_stale" "$WORK/vfr_stale.log"; then FAIL "experiment run with a different calibration passed"
+    elif grep -q 'FAIL: B exp2_scheduling/calibration.txt missing or differs' "$WORK/vfr_stale.log"; then
+        PASS "experiment calibration.txt != tree calibration -> FAIL [6]"
+    else FAIL "stale calibration failed, but not on the per-directory check"; fi
+else
+    FAIL "cannot build A/B trees (no synthetic SNP dir, or the two calibrations are identical)"
 fi
 
 echo ""

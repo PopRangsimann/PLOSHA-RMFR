@@ -626,6 +626,15 @@ void runExperiment(int e, const CliOptions& o, const SharedContext& ctx) {
     epochs_f.close();
     if (!audit_f || !epochs_f) throw std::runtime_error("cannot finish writing " + dir);
 
+    // The calibration this run used goes into the signed manifest: the file
+    // itself, byte for byte, when one was given, else the one measured at
+    // startup. verify_full_run.sh checks it against the tree's own file.
+    if (o.calibration_path.empty())
+        writeCalibration(ctx.cal, dir + "/calibration.txt");
+    else
+        std::filesystem::copy_file(o.calibration_path, dir + "/calibration.txt",
+                                   std::filesystem::copy_options::overwrite_existing);
+
     // dir receives the TEE evidence files (snp_report.bin, snp_pubkey.der) on
     // an SEV-SNP guest; see detectExecutionMode().
     auto kv = baseProvenance("paper Exp" + std::to_string(e) + " (" + experimentDir(e) + ")", o, dir);

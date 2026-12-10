@@ -19,8 +19,12 @@
 #       snp_pubkey.der, every hash in the manifest matches its file, and every
 #       file in the directory (except the manifest and its signature) is listed:
 #       the results were written by the attested process and not changed since
+#       The signature is IEEE P1363 r||s (64 bytes, crypto.hpp kSigBytes);
+#       it is converted to DER for openssl, and any other size fails
 #   (i) the launch measurement equals the expected value in
 #       aws/expected_measurement.txt
+#   (j) calibration.txt (listed in the manifest) is byte-identical to the
+#       tree's own <output_dir>/calibration_snp.txt, measured on this guest
 # Then a negative self-test: copies with one flipped byte in snp_report.bin, a
 # different public key, a different attestation_key_der in run_metadata.txt,
 # one changed byte in a results file, an extra unlisted file, a manifest whose
@@ -40,6 +44,8 @@
 #                    experiments; same variable as run_benchmark.sh)
 #   EXPECTED_MEASUREMENT_FILE  file with a "measurement: <96 hex>" line
 #                    (default: <repo>/aws/expected_measurement.txt)
+#   CALIBRATION_FILE the run's calibration (default:
+#                    <output_dir>/calibration_snp.txt)
 set -uo pipefail
 
 FAILURES=0
@@ -54,6 +60,7 @@ EXP_DIRS="${PLOSHA_EXP_DIRS:-exp1_ablation exp2_scheduling exp3_recovery exp4_gr
 EXPECTED_MEASUREMENT_FILE="${EXPECTED_MEASUREMENT_FILE:-$(cd "$TESTS_DIR/../../../.." && pwd)/aws/expected_measurement.txt}"
 MANIFEST=results_manifest.txt
 MANIFEST_SIG=results_manifest.sig
+CALIBRATION_FILE="${CALIBRATION_FILE:-$OUTPUT_DIR/calibration_snp.txt}"
 
 if [ -z "${SNPGUEST:-}" ]; then
     SNPGUEST="$(command -v snpguest || true)"
@@ -72,6 +79,12 @@ POLICY_DEBUG_BIT=19
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+p1363_to_der() {  # p1363_to_der <64-byte r||s> <out.der>; fails on any other size
+    [ -s "$1" ] && [ "$(wc -c < "$1" | tr -d ' ')" -eq 64 ] || return 1
+    local h; h=$(od -An -tx1 -v "$1" | tr -d ' \n')
+    printf 'asn1=SEQUENCE:sig\n[sig]\nr=INTEGER:0x%s\ns=INTEGER:0x%s\n' "${h:0:64}" "${h:64:64}" > "$2.cnf"
+    openssl asn1parse -genconf "$2.cnf" -out "$2" -noout >/dev/null 2>&1
+}
 hexbytes() { od -An -tx1 -v -j "$2" -N "$3" "$1" | tr -d ' \n'; }
 meta() { grep "^$2:" "$1" 2>/dev/null | head -1 | cut -d' ' -f2-; }
 
@@ -227,8 +240,11 @@ check_dir() {
     if [ ! -s "$man" ] || [ ! -s "$sig" ]; then
         dfail manifest "(h) missing $MANIFEST or $MANIFEST_SIG in $d"
     else
-        if openssl dgst -sha256 -verify "$key" -keyform DER -signature "$sig" "$man" >/dev/null 2>&1; then
-            PASS "(h) $MANIFEST_SIG verifies with snp_pubkey.der"
+        local sigder="$WORK/sig.$$.$RANDOM.der"
+        if ! p1363_to_der "$sig" "$sigder"; then
+            dfail mansig "(h) $MANIFEST_SIG is not a 64-byte P1363 r||s signature"
+        elif openssl dgst -sha256 -verify "$key" -keyform DER -signature "$sigder" "$man" >/dev/null 2>&1; then
+            PASS "(h) $MANIFEST_SIG (P1363) verifies with snp_pubkey.der"
         else
             dfail mansig "(h) $MANIFEST_SIG does not verify over $MANIFEST with snp_pubkey.der"
         fi
@@ -255,6 +271,13 @@ check_dir() {
         PASS "(i) measurement == expected ($EXPECTED_MEASUREMENT_FILE)"
     else
         dfail expected "(i) measurement $meas != expected '${EXPECTED_MEASUREMENT:-<none>}'"
+    fi
+
+    # (j) the calibration used is this tree's own
+    if [ -s "$d/calibration.txt" ] && [ -s "$CALIBRATION_FILE" ] && cmp -s "$d/calibration.txt" "$CALIBRATION_FILE"; then
+        PASS "(j) calibration.txt == $(basename "$CALIBRATION_FILE")"
+    else
+        dfail calibration "(j) $d/calibration.txt missing or differs from $CALIBRATION_FILE"
     fi
 
     MEASUREMENT="$meas"
@@ -397,6 +420,23 @@ else
     neg_case "wrong-expected-measurement" expected "$T7"; NEG7="$NEG"
     EXPECTED_MEASUREMENT="$SAVED_EXPECTED"
 
+    # 8. A calibration other than the tree's own (one changed byte).
+    T8="$WORK/neg_calibration"; cp -r "$GOOD_DIR" "$T8"
+    SAVED_CAL="$CALIBRATION_FILE"
+    CALIBRATION_FILE="$WORK/other_calibration.txt"
+    { cat "$SAVED_CAL"; echo "# planted"; } > "$CALIBRATION_FILE"
+    neg_case "foreign-calibration" calibration "$T8"; NEG8="$NEG"
+    CALIBRATION_FILE="$SAVED_CAL"
+
+    # 9. A signature that is not 64 bytes (DER form instead of P1363).
+    T9="$WORK/neg_sigsize"; cp -r "$GOOD_DIR" "$T9"
+    if p1363_to_der "$T9/$MANIFEST_SIG" "$WORK/neg9.der"; then
+        cp "$WORK/neg9.der" "$T9/$MANIFEST_SIG"
+        neg_case "DER-signature" mansig "$T9"; NEG9="$NEG"
+    else
+        NEG9="could not convert the genuine signature for the size test"
+    fi
+
     # The intentional failures above must not count against the real run.
     FAILURES=$MAIN_FAILURES
     [ -z "$NEG1" ] && PASS "flipped byte in snp_report.bin is rejected" || FAIL "$NEG1"
@@ -406,6 +446,8 @@ else
     [ -z "$NEG5" ] && PASS "unlisted file in the experiment directory is rejected" || FAIL "$NEG5"
     [ -z "$NEG6" ] && PASS "re-hashed manifest without a new signature is rejected" || FAIL "$NEG6"
     [ -z "$NEG7" ] && PASS "measurement different from the expected value is rejected" || FAIL "$NEG7"
+    [ -z "$NEG8" ] && PASS "calibration other than the tree's own is rejected" || FAIL "$NEG8"
+    [ -z "$NEG9" ] && PASS "signature that is not 64-byte P1363 is rejected" || FAIL "$NEG9"
 fi
 
 echo ""

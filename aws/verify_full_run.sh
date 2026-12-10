@@ -16,6 +16,9 @@
 #   4. the native tree has execution_mode: native in every run_metadata.txt and
 #      no SNP evidence files
 #   5. both trees were produced by the same clean commit
+#   6. each tree has its own calibration (A: calibration_snp.txt, B:
+#      calibration_native.txt), the two are not byte-identical, and every
+#      experiment directory's calibration.txt equals its tree's file
 # Env:
 #   SNPGUEST   snpguest binary (needed by check 3; Linux only)
 #   PLOSHA_EXP_DIRS  experiment directory names (default: the six paper
@@ -113,6 +116,30 @@ if [ "$N" -eq 1 ] && [[ "$COMMITS" =~ ^[0-9a-f]{7,40}$ ]]; then
 else
     FAIL "commits across runs: $(echo $COMMITS)"
 fi
+
+echo ""
+echo "[6] per-machine calibration"
+CAL_A="$A_OUT/calibration_snp.txt"; CAL_B="$B_OUT/calibration_native.txt"
+for c in "$CAL_A" "$CAL_B"; do
+    [ -s "$c" ] && PASS "present: $c" || FAIL "missing calibration file $c"
+done
+if [ -s "$CAL_A" ] && [ -s "$CAL_B" ]; then
+    if cmp -s "$CAL_A" "$CAL_B"; then
+        FAIL "A and B share a byte-identical calibration (must be measured on each machine)"
+    else
+        PASS "A and B calibrations differ (each measured on its own machine)"
+    fi
+fi
+for pair in "A|$A_OUT|$CAL_A" "B|$B_OUT|$CAL_B"; do
+    IFS='|' read -r r out cal <<< "$pair"
+    for d in $EXP_DIRS; do
+        if [ -s "$out/$d/calibration.txt" ] && [ -s "$cal" ] && cmp -s "$out/$d/calibration.txt" "$cal"; then
+            PASS "$r $d/calibration.txt == $(basename "$cal")"
+        else
+            FAIL "$r $d/calibration.txt missing or differs from $cal"
+        fi
+    done
+done
 
 echo ""
 if [ "$FAILURES" -eq 0 ]; then

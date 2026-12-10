@@ -4,7 +4,8 @@
 #  launched with --cpu-options AmdSevSnp=enabled). Run from the repo root on
 #  the Linux instance.
 #
-#  1. Builds PLOSHA-RMFR.
+#  1. Builds PLOSHA-RMFR and measures this machine's calibration
+#     (plosha_rmfr --calibrate <out>/calibration_<MODE>.txt).
 #  2. Runs the selected paper experiments (Exp1-6). Under MODE=snp each
 #     process runs under sudo, because /dev/sev-guest is root-only, and writes
 #     snp_report.bin + snp_pubkey.der into its experiment directory; the
@@ -149,6 +150,18 @@ for d in $PLOSHA_EXP_DIRS; do
   "${RUN_AS[@]}" rm -rf "$OUT/$d"
 done
 
+# Calibration is fixed before evaluation and is per platform (as in
+# run_benchmark.sh): measured here, on this machine (the SNP guest under
+# MODE=snp, the native twin under MODE=native), never copied from another
+# one. Every experiment gets --calibration and stores a byte copy of it in its
+# signed results manifest.
+CALIBRATION="$OUT/calibration_$MODE.txt"
+"${RUN_AS[@]}" rm -f "$CALIBRATION"
+echo "  calibrating on $(hostname) -> $CALIBRATION"
+"${RUN_AS[@]}" "$SRC/plosha_rmfr" --calibrate "$CALIBRATION" > "$LOG_DIR/calibrate.log" 2>&1 \
+  || { echo "ERROR: calibration failed (see $LOG_DIR/calibrate.log)" >&2; exit 1; }
+"${RUN_AS[@]}" test -s "$CALIBRATION" || { echo "ERROR: $CALIBRATION not written" >&2; exit 1; }
+
 # ---------------------------------------------------------
 # 2. PLOSHA-RMFR experiments
 # ---------------------------------------------------------
@@ -156,7 +169,7 @@ echo "[2/4] PLOSHA-RMFR experiments ($PARALLEL_MODE)..."
 START=$(date +%s)
 plosha() {  # plosha <experiment arg> <log name>
   "${RUN_AS[@]}" "$SRC/plosha_rmfr" --experiment "$1" --threads "$THREADS" \
-    ${PASS_ARGS[@]+"${PASS_ARGS[@]}"} \
+    ${PASS_ARGS[@]+"${PASS_ARGS[@]}"} --calibration "$CALIBRATION" \
     --dataset "$DATASET_PATH" --output "$OUT" > "$LOG_DIR/$2.log" 2>&1
 }
 FAILED_RUNS=""
