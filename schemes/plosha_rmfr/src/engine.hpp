@@ -82,7 +82,9 @@ struct RunAudit {
     int64_t gen_violations = 0;        // checkpoint registered under a stale generation
     int64_t sum_checks_complete = 0;   // E_sum checks under full expected coverage
     int64_t unauthorized_unexplained = 0;
-    int64_t lost_not_resent = 0;       // lost at a crashed writer, slot restored, never resent  // rejected at a slot whose writer never changed
+    int64_t lost_not_resent = 0;
+    int64_t replica_reincluded = 0;
+    int64_t backup_failovers = 0;      // Ref. [37]/[38]: failovers to the designated replica/standby    // Ref. [37]: reports re-included from the replica       // lost at a crashed writer, slot restored, never resent  // rejected at a slot whose writer never changed
     // Outcome of every outage of a domain-epoch owner (sum = owner_crashes).
     int64_t owner_crashes = 0, owner_crashes_fenced = 0, owner_crashes_undetected = 0,
             owner_crashes_no_candidate = 0, owner_crashes_guard_blocked = 0,

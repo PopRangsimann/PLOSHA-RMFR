@@ -33,6 +33,7 @@ struct Variant {
     SlotPolicy policy;
     int fixed_m;
     bool dmc;
+    Recovery recovery = Recovery::Rmfr;
 };
 
 // Exp1 (tex 3915-3934).
@@ -48,6 +49,10 @@ const std::vector<Variant> kRmfrVariants = {
     {"rmfr_nodmc", SlotPolicy::Adaptive, FIXED_M, false},
     {"fixed_dmc", SlotPolicy::Fixed, FIXED_M, true},
     {"full_rmfr", SlotPolicy::Adaptive, FIXED_M, true},
+    // External baselines with their native recovery (tex 4084-4101, 4280, 4350).
+    {"ref24_ppda", SlotPolicy::Fixed, 1, false, Recovery::Ref24},
+    {"ref37_ftws", SlotPolicy::Fixed, 1, false, Recovery::Ref37},
+    {"ref38_ftsec", SlotPolicy::Fixed, REF38_SYNC_SLOTS, true, Recovery::Ref38},
 };
 
 RunConfig base(const CliOptions& o, int sensors, int nodes) {
@@ -63,6 +68,7 @@ void apply(RunConfig& c, const Variant& v) {
     c.slot_policy = v.policy;
     c.fixed_m = v.fixed_m;
     c.dmc = v.dmc;
+    c.recovery = v.recovery;
 }
 
 std::vector<int> sensorSweep(bool smoke) {
@@ -136,7 +142,8 @@ std::vector<SweepPoint> experimentPoints(int e, const CliOptions& o) {
         // 20% of nodes degraded from epoch 21 (tex 4011-4017).
         const std::vector<int> fog = sm ? std::vector<int>{5, 10} : std::vector<int>{5, 10, 25, 50, 75, 100};
         const std::vector<std::pair<std::string, Scheduler>> sch = {
-            {"plosha", Scheduler::Plosha}, {"reactive", Scheduler::Reactive}, {"norisk", Scheduler::NoRisk}};
+            {"plosha", Scheduler::Plosha}, {"reactive", Scheduler::Reactive}, {"norisk", Scheduler::NoRisk},
+            {"ref22_feddqn", Scheduler::Ref22}, {"ref37_ftws", Scheduler::Ref37}, {"ref38_ftsec", Scheduler::Ref38}};
         for (auto& [name, s] : sch)
             for (int n : fog) {
                 SweepPoint p;
@@ -413,7 +420,7 @@ const char* kAuditCols[] = {"reports_expected", "reports_admitted", "duplicates_
                             "nonzero_sum_errors", "decrypted_aggregates", "coverage_violations",
                             "infeasible_thresholds", "nodes_failed", "unauthorized_reports",
                             "range_rejections", "no_candidate", "gen_violations", "sum_checks_complete",
-                            "unauthorized_unexplained", "lost_not_resent", "owner_crashes", "owner_crashes_fenced",
+                            "unauthorized_unexplained", "lost_not_resent", "replica_reincluded", "backup_failovers", "owner_crashes", "owner_crashes_fenced",
                             "owner_crashes_undetected", "owner_crashes_no_candidate",
                             "owner_crashes_guard_blocked", "owner_crashes_unassessed",
                             "owner_crashes_unexplained", "modeled_cpu_us", "measured_cpu_us"};
@@ -424,7 +431,7 @@ std::vector<int64_t> auditValues(const RunAudit& a) {
             a.activation_bound, a.domain_epochs, a.nonzero_sum_errors, a.decrypted_aggregates,
             a.coverage_violations, a.infeasible_thresholds, a.nodes_failed, a.unauthorized_reports,
             a.range_rejections, a.no_candidate, a.gen_violations, a.sum_checks_complete,
-            a.unauthorized_unexplained, a.lost_not_resent, a.owner_crashes, a.owner_crashes_fenced, a.owner_crashes_undetected,
+            a.unauthorized_unexplained, a.lost_not_resent, a.replica_reincluded, a.backup_failovers, a.owner_crashes, a.owner_crashes_fenced, a.owner_crashes_undetected,
             a.owner_crashes_no_candidate, a.owner_crashes_guard_blocked, a.owner_crashes_unassessed,
             a.owner_crashes_unexplained, static_cast<int64_t>(std::llround(a.modeled_cpu_ms * 1000.0)),
             static_cast<int64_t>(std::llround(a.measured_cpu_ms * 1000.0))};

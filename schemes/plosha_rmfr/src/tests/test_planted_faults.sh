@@ -30,7 +30,7 @@ MUTATIONS=(
 "AEAD ignores the AAD on decrypt|crypto.cpp|s/if \(!aad\.empty\(\)\) ok &= EVP_DecryptUpdate/if (false) ok &= EVP_DecryptUpdate/|test_crypto|decrypts with the right key, nonce, AAD"
 "burst truncated to an integer multiplier|engine.cpp|s/if \(cfg\.burst_from_epoch >= 0 && e >= cfg\.burst_from_epoch\) r \*= cfg\.burst_multiplier;/if (cfg.burst_from_epoch >= 0 \&\& e >= cfg.burst_from_epoch) r *= static_cast<int>(cfg.burst_multiplier);/|test_engine|burst x1.5 gives 3 reports per sensor"
 "DMC flag ignored|engine.cpp|s/if \(cfg\.dmc\) \{\n            for \(int k = 0; k < de\.m; \+\+k\) \{/if (true) {\n            for (int k = 0; k < de.m; ++k) {/|test_engine|G_reuse = 0 without DMC"
-"retransmission flag ignored|engine.cpp|s/if \(!cfg\.retransmission\) return;/if (false) return;/|test_engine|recovery target missed every time"
+"retransmission flag ignored|engine.cpp|s/if \(!retransOn\(\)\) return;/if (false) return;/|test_engine|recovery target missed every time"
 "duplicate report included twice|engine.cpp|s/if \(L\.included\[idx\]\) \{\n                audit\.duplicates_rejected\+\+;\n                return \{\};\n            \}//|test_engine|all reports recovered (retransmission on)"
 "ground truth off by one|engine.cpp|s/if \(inR\[idx\]\) truth \+= de\.rep\[idx\]\.d;/if (inR[idx]) truth += de.rep[idx].d + 1;/|test_engine|E_sum = 0 for all aggregates"
 "Exp3 failures not at mid-epoch|experiments.cpp|s/p\.cfg\.failure_fraction = 0\.5;\n                    p\.labels = \{\{\"scenario\", \"A\"\}, \{\"variant\", v\.name\}, \{\"retransmission\"/p.cfg.failure_fraction = 0.4;\n                    p.labels = {{\"scenario\", \"A\"}, {\"variant\", v.name}, {\"retransmission\"/|test_engine|Exp3 A 5000/50 at mid-epoch"
@@ -42,13 +42,21 @@ MUTATIONS=(
 "rejections at reassigned slots counted as unexplained|engine.cpp|s/if \(!de\.writer_changed\[r\.k\] && !lost_state\)/if (!lost_state)/|test_engine|every rejected report is at a restarted node or a reassigned slot"
 "calibration reader accepts invalid costs|engine.cpp|s/    if \(!c\.model\.valid\(\)\) throw std::runtime_error\(.calibration: invalid cost model.\);\n//|test_engine|zero primitive cost is rejected"
 "oracle costs each m with its own run's Risk|experiments.cpp|s/const double j = f\.c_cp \+ policy\.risk \* f\.c_rec;/const double j = f.c_cp + f.risk * f.c_rec;/|test_engine|oracle picks argmin over m in [1, 16] with the policy's Risk"
+"Ref24 resends from a sensor buffer it does not have|engine.cpp|s/bool retransOn\(\) const \{ return cfg\.retransmission && cfg\.recovery != Recovery::Ref24; \}/bool retransOn() const { return cfg.retransmission; }/|test_engine|Ref24 loses the crashed edge's reports even with retransmission on"
+"Ref37 failover ignores the replica copies|engine.cpp|s/const bool replica = cfg\.recovery == Recovery::Ref37 && cand == de\.backup;/const bool replica = false;/|test_engine|Ref37 re-includes replicated reports without sensor traffic"
+"Ref38 standby not used on failover|engine.cpp|s/if \(mode == RecoveryMode::Failover && de\.backup >= 0 && de\.backup != own &&/if (mode == RecoveryMode::Failover \&\& de.backup < -1 \&\& de.backup != own \&\&/|test_engine|Ref38 fails over to the standby"
+"Ref22 never federates|engine.cpp|s/if \(cfg\.scheduler == Scheduler::Ref22 && \+\+assess_rounds % DQN_FED_PERIOD == 0\) federatedAverage\(\);//|test_engine|Ref22 federated averaging traffic measured"
+
 )
 
 echo "========================================"
 echo "  T11: planted faults must be detected"
 echo "========================================"
+RAN=0
 for entry in "${MUTATIONS[@]}"; do
     IFS='|' read -r name file subst test expect <<< "$entry"
+    if [ -n "${PLANTED_ONLY:-}" ] && [ "$name" != "$PLANTED_ONLY" ]; then continue; fi
+    RAN=$((RAN + 1))
     rm -rf -- "$WORK/src"
     mkdir -p "$WORK/src/tests"
     cp "$SRC_DIR"/*.cpp "$SRC_DIR"/*.hpp "$WORK/src/"
@@ -83,6 +91,8 @@ for entry in "${MUTATIONS[@]}"; do
     fi
 done
 
+if [ "$RAN" -eq 0 ]; then FAIL "no mutation ran (PLANTED_ONLY='${PLANTED_ONLY:-}' matched nothing)"; fi
 echo ""
+echo "  $RAN mutation(s) run"
 if [ "$FAILURES" -eq 0 ]; then echo "ALL PASSED"; exit 0; fi
 echo "FAIL - $FAILURES failure(s)"; exit 1

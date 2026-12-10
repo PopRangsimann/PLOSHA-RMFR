@@ -56,6 +56,13 @@ double meanOf(const Result& r, const std::string& k) {
     if (n == 0) throw std::runtime_error("metric never measured: " + k);
     return s / n;
 }
+double sumOrZero(const Result& r, const std::string& k) {  // absent metric counts as 0
+    double s = 0;
+    for (auto& e : r.ep)
+        if (e.has(k)) s += e.get(k);
+    return s;
+}
+double ops_ct_bytes(const PaillierKeyPair& kp) { return static_cast<double>(kp.pub().ciphertextBytes()); }
 RunConfig small(int epochs = 4) {
     RunConfig c;
     c.num_sensors = 500;
@@ -287,6 +294,59 @@ int main() {
         ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "E_sum = 0 with delegated slots");
     }
 
+    TEST_SECTION("External baselines inside the common engine");
+    {
+        // Ref. [24]: native Paillier + ECDSA report, exact sum, no sensor buffer.
+        RunConfig c = small(3);
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = 1;
+        c.dmc = false;
+        c.recovery = Recovery::Ref24;
+        Result r = run(c, ctx);
+        const double env24 = 28 + ops_ct_bytes(kp) + kSigBytes;
+        ASSERT_NEAR(meanOf(r, "b_data"), 500.0 * 2 * env24, 1e-6, "Ref24 report = a_rid + Paillier ciphertext + signature");
+        ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "Ref24 E_sum = 0 (aggregated under Paillier as received)");
+        ASSERT_EQ(r.audit.reports_admitted, r.audit.reports_expected, "Ref24 failure-free: every report admitted");
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.failures_per_epoch = 1;
+        c.retransmission = true;  // Ref24 has no buffer: the flag must not resend
+        Result r24 = run(c, ctx);
+        ASSERT(minOf(r24, "v_rec") < 1.0, "Ref24 loses the crashed edge's reports even with retransmission on");
+        // Ref. [37]: passive replica, re-inclusion after failover.
+        c.recovery = Recovery::Ref37;
+        Result r37 = run(c, ctx);
+        ASSERT(sumOrZero(r37, "b_rep") > 0, "Ref37 replicates report envelopes");
+        ASSERT(r37.audit.backup_failovers > 0, "Ref37 fails over to the replica");
+        ASSERT(r37.audit.replica_reincluded > 0, "Ref37 re-includes replicated reports without sensor traffic");
+        ASSERT_EQ(r37.audit.nonzero_sum_errors, 0, "Ref37 E_sum = 0");
+        // Ref. [38]: standby sync every 5 s, failover to the standby.
+        c.recovery = Recovery::Ref38;
+        c.fixed_m = REF38_SYNC_SLOTS;
+        c.dmc = true;
+        Result r38 = run(c, ctx);
+        ASSERT(sumOrZero(r38, "b_mig") > 0, "Ref38 standby sync traffic measured");
+        ASSERT(r38.audit.backup_failovers > 0, "Ref38 fails over to the standby");
+        ASSERT_EQ(r38.audit.nonzero_sum_errors, 0, "Ref38 E_sum = 0");
+        // Ref. [22]: FedDQN scheduler, deterministic and federated.
+        RunConfig d = small(6);
+        d.num_sensors = 1000;
+        d.num_fog_nodes = 10;
+        d.burst_from_epoch = 2;
+        d.burst_multiplier = 1.5;
+        d.scheduler = Scheduler::Ref22;
+        Result a1 = run(d, ctx, 4), a2 = run(d, ctx, 4);
+        ASSERT(sumOrZero(a1, "b_fed") > 0, "Ref22 federated averaging traffic measured");
+        ASSERT_EQ(a1.audit.delegations_active, a2.audit.delegations_active, "Ref22 decisions reproducible");
+        ASSERT_EQ(meanOf(a1, "workload_imbalance"), meanOf(a2, "workload_imbalance"), "Ref22 outcome reproducible");
+        for (Scheduler s : {Scheduler::Ref37, Scheduler::Ref38}) {
+            d.scheduler = s;
+            Result b = run(d, ctx, 4);
+            ASSERT_EQ(b.audit.nonzero_sum_errors + b.audit.unauthorized_unexplained, 0,
+                      "baseline scheduler keeps exact sums and authorized writers");
+        }
+    }
+
     TEST_SECTION("Node outage without DMC: nothing durable before epoch close");
     {
         RunConfig c = small(3);
@@ -430,7 +490,11 @@ int main() {
             ASSERT(p.cfg.degrade_from_epoch == 21 && p.cfg.degrade_node_fraction == 0.2, "Exp2 20% degraded from 21");
         }
         ASSERT(*fog.begin() == 5 && *fog.rbegin() == 100, "Exp2 nodes 5-100");
-        ASSERT_EQ(p2.size(), fog.size() * 3, "Exp2 PLOSHA, Reactive, NoRisk");
+        ASSERT_EQ(p2.size(), fog.size() * 6, "Exp2 PLOSHA, Reactive, NoRisk, Ref22, Ref37, Ref38");
+        std::set<Scheduler> sch;
+        for (auto& p : p2) sch.insert(p.cfg.scheduler);
+        ASSERT(sch.count(Scheduler::Ref22) && sch.count(Scheduler::Ref37) && sch.count(Scheduler::Ref38),
+               "Exp2 includes the scheduling baselines of [22], [37], [38]");
         // Exp3
         auto p3 = experimentPoints(3, o);
         std::set<int> fails;
@@ -447,8 +511,11 @@ int main() {
             }
         }
         ASSERT(*fails.begin() == 1 && *fails.rbegin() == 10 && fails.size() == 10, "Exp3 1-10 failures (2-20%)");
-        ASSERT_EQ(a3, 10 * 3 * 2, "Exp3 A: 10 x 3 variants x retransmission on/off");
-        ASSERT_EQ(b3, 3 * 3 * 2, "Exp3 B: 3 timings x 3 variants x retransmission on/off");
+        ASSERT_EQ(a3, 10 * 6 * 2, "Exp3 A: 10 x (3 variants + Ref24/37/38) x retransmission on/off");
+        ASSERT_EQ(b3, 3 * 6 * 2, "Exp3 B: 3 timings x 6 schemes x retransmission on/off");
+        std::set<Recovery> rec;
+        for (auto& p : p3) rec.insert(p.cfg.recovery);
+        ASSERT_EQ(rec.size(), static_cast<size_t>(4), "Exp3 includes the recovery baselines of [24], [37], [38]");
         // Exp4
         auto p4 = experimentPoints(4, o);
         std::set<std::string> conds;
@@ -472,7 +539,7 @@ int main() {
         for (auto& p : p6)
             ASSERT(p.cfg.num_sensors == 5000 && p.cfg.num_fog_nodes == 50 && p.cfg.disruption_fraction > 0,
                    "Exp6 5000/50 with disruptions");
-        ASSERT_EQ(p6.size(), static_cast<size_t>(30), "Exp6 3 variants x 10 failure ratios");
+        ASSERT_EQ(p6.size(), static_cast<size_t>(60), "Exp6 (3 variants + Ref24/37/38) x 10 failure ratios");
         // Variant filter
         CliOptions f = o;
         f.variant = "full_plosha";

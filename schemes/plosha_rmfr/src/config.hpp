@@ -94,7 +94,36 @@ inline AfltoParams afltoParams() {
 
 // --- Experiment configuration ---------------------------------------------
 enum class SlotPolicy { Adaptive, Fixed, RiskOnly };
-enum class Scheduler { Plosha, Reactive, NoRisk };
+// Exp2 schedulers: PLOSHA and its two internal variants, plus the native
+// scheduling mechanisms of the external baselines Ref. [22], [37], [38]
+// running over the common backend (tex 3994-4009).
+enum class Scheduler { Plosha, Reactive, NoRisk, Ref22, Ref37, Ref38 };
+
+// Exp3/5/6 recovery schemes: RMFR (and its internal variants), plus the
+// native recovery mechanisms of the external baselines (tex 4084-4101):
+//   Ref24  robust PPDA: sensors send Paillier ciphertext + ECDSA signature,
+//          edges verify and aggregate; no checkpoints, no sensor buffers.
+//   Ref37  hybrid replication/resubmission: a domain-epoch (60 s >> 50 ms
+//          task threshold) is replicated to one passive replica that holds
+//          the report envelopes; on failure the replica takes over and
+//          re-includes them, the rest is resubmitted by sensors.
+//   Ref38  active-standby: a designated standby receives periodic state
+//          syncs (every EPOCH_S / REF38_SYNC_SLOTS) and takes over on
+//          failure; upstream replays reports since the last sync.
+enum class Recovery { Rmfr, Ref24, Ref37, Ref38 };
+constexpr int REF38_SYNC_SLOTS = 12;  // 5 s state-sync period
+
+// Ref. [22] FedDQN hyperparameters (defaults of schemes/fed_dqn).
+constexpr double DQN_GAMMA = 0.95, DQN_LR = 0.001, DQN_EPS_DECAY = 0.995, DQN_EPS_MIN = 0.01;
+constexpr int DQN_BATCH = 32, DQN_REPLAY = 2000, DQN_FED_PERIOD = 5;  // federate every 5 assessments
+constexpr double DQN_TARGET_UTIL = 0.8;
+// Ref. [37] fluctuation-aware load: mean + kappa * std over the last
+// REF37_HISTORY telemetry samples; migrate above REF37_OVERLOAD when the best
+// node is lower by REF37_MARGIN.
+constexpr int REF37_HISTORY = 6;
+constexpr double REF37_KAPPA = 1.0, REF37_OVERLOAD = 0.8, REF37_MARGIN = 0.2;
+// Ref. [38] multi-timescale EWMA (Adj) and its re-placement threshold.
+constexpr double REF38_ALPHA_FAST = 0.5, REF38_ALPHA_SLOW = 0.1, REF38_ADJ_THRESHOLD = 0.8;
 
 struct FailureEvent {          // node index crashes at fraction of an epoch
     int node;
@@ -113,6 +142,7 @@ struct RunConfig {
     int fixed_m = FIXED_M;
     int m_max = M_MAX;
     bool dmc = true;             // durable micro-slot checkpointing
+    Recovery recovery = Recovery::Rmfr;
     bool aflto = true;
     bool retransmission = true;  // sensor retransmission buffers
     Scheduler scheduler = Scheduler::Plosha;

@@ -15,6 +15,7 @@
 // simulated clock (fog nodes: FOG_SPEED_SCALE * speed; KRM and cloud: 1).
 
 #include "engine.hpp"
+#include "dqn_network.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +25,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -126,7 +128,10 @@ struct Envelope {
     std::array<uint8_t, kNonceBytes> nonce{};
     Bytes ct;
     std::array<uint8_t, kHmacBytes> tag{};
-    size_t size() const { return aad.size() + nonce.size() + ct.size() + tag.size(); }
+    Bytes psig;  // Ref. [24] native report: ECDSA signature over a_rid || Paillier ciphertext
+    size_t size() const {
+        return psig.empty() ? aad.size() + nonce.size() + ct.size() + tag.size() : aad.size() + ct.size() + psig.size();
+    }
 };
 
 struct CpMsg {         // signed DMC checkpoint message (one or more CP_{i,e,k})
@@ -200,6 +205,9 @@ struct DE {           // domain-epoch (i, e)
     std::vector<double> t_admit, t_regd;
     RecoveryControl rc;
     int activations = 0;
+    int priority = -1;  // Ref. [22] K-means task priority (0 low .. 2 high)
+    int backup = -1;    // Ref. [37] passive replica / Ref. [38] standby
+    std::vector<char> rep_held;  // Ref. [37]: envelope held by the replica
     double last_ru = 0.0;
     bool have_ru = false;
     bool finalized = false, finalize_queued = false;
@@ -307,6 +315,25 @@ struct Simulation::Impl {
     std::vector<EpochAcc> acc;
     std::vector<int> finalized_count;
     std::vector<double> report_cpu_samples;
+
+    // ---- External baseline schedulers (Exp2, tex 3994-4009) ---------------
+    // Ref. [22] FedDQN: per-node DQN agent, K-means task priority, federated
+    // averaging. Ref. [37]: fluctuation-aware expected-load placement on
+    // current measurements. Ref. [38]: multi-timescale EWMA rate prediction
+    // with proactive re-placement (Heu/Adj). Each replaces only the
+    // delegation decision; report processing and checkpointing are common.
+    struct DqnSample { std::vector<double> s; int a; double r; std::vector<double> s2; };
+    struct DqnAgent { DQNNetwork net; std::deque<DqnSample> replay; int64_t decisions = 0; };
+    struct DqnPending { std::vector<double> s; int a; int node; };
+    std::vector<DqnAgent> dqn;
+    std::map<std::pair<int, int>, DqnPending> dqn_pending;  // (domain, epoch)
+    std::mt19937_64 brng;
+    double dqn_eps = 1.0;
+    int64_t assess_rounds = 0;
+    std::vector<std::deque<double>> w_hist;                 // Ref. [37]
+    std::vector<double> ew_fast, ew_slow;                   // Ref. [38]
+    static constexpr int kDqnActions = 4;                   // keep + 3 least-loaded targets
+    static constexpr int kDqnState = 5;
     double end_time = 0.0;
     int sensors_per_domain = 0;
     std::vector<InstanceRecord> instances;
@@ -420,6 +447,17 @@ struct Simulation::Impl {
         acc.resize(cfg.num_epochs);
         finalized_count.assign(cfg.num_epochs, 0);
         des.resize(cfg.num_epochs);
+        w_hist.assign(n, {});
+        ew_fast.assign(n, 0.0);
+        ew_slow.assign(n, 0.0);
+        if (cfg.scheduler == Scheduler::Ref22) {
+            brng.seed(seed ^ 0x22feddeadbeefULL);
+            std::mt19937 init(static_cast<uint32_t>(seed ^ 0x2222));
+            dqn.resize(n);
+            DQNNetwork g;
+            g.init(kDqnState, kDqnActions, init);
+            for (auto& a : dqn) a.net = g;  // common initial global model
+        }
         // Capability ratio r:1 with mean speed 1: speeds uniform in [s, r s].
         const double r = cfg.heterogeneity_ratio;
         const double s_min = 2.0 / (1.0 + r);
@@ -600,6 +638,7 @@ struct Simulation::Impl {
                     v.cur = st;
                     v.cur.Rel = v.rel;
                     v.hat = ewma(v.cur, v.hat, w2.alpha);
+                    baselineObserve(j, v.cur);
                     v.t_state = now;
                 }};
             });
@@ -740,6 +779,8 @@ struct Simulation::Impl {
         const size_t nr = de.rep.size();
         de.writer.assign(de.m, d.owner);
         de.writer_changed.assign(de.m, 0);
+        if (cfg.recovery == Recovery::Ref37 || cfg.recovery == Recovery::Ref38) de.backup = leastLoadedOther(d.owner);
+        if (cfg.recovery == Recovery::Ref37) de.rep_held.assign(de.rep.size(), 0);
         de.route.assign(de.m, d.owner);
         de.reg.resize(de.m);
         de.reg_flag.assign(nr, 0);
@@ -822,6 +863,21 @@ struct Simulation::Impl {
         if (de.finalized) return;
         const Report& r = de.rep[idx];
         Domain& d = domains[de.i];
+        if (!de.generated[idx] && cfg.recovery == Recovery::Ref24) {
+            // Ref. [24]: the sensor encrypts under Paillier and signs.
+            CpuTimer t;
+            Envelope& env = de.env[idx];
+            env.aad = aadFor(de, r);
+            BnPtr c = ops.encrypt(r.d);
+            env.ct.assign(ops.pub().ciphertextBytes(), 0);
+            if (BN_bn2binpad(c.get(), env.ct.data(), static_cast<int>(env.ct.size())) < 0)
+                throw std::runtime_error("ciphertext encoding failed");
+            Bytes msg = env.aad;
+            msg.insert(msg.end(), env.ct.begin(), env.ct.end());
+            env.psig = sensorKey(de.i, r.sensor).sign(msg);
+            A(de.e).add("sensor_cpu_ms", t.ms());
+            de.generated[idx] = 1;
+        }
         if (!de.generated[idx]) {
             CpuTimer t;
             Envelope& env = de.env[idx];
@@ -844,6 +900,19 @@ struct Simulation::Impl {
         const int target = de.route[r.k];
         Node& n = nodes[target];
         if (retrans && de.lost_at[idx] >= 0) de.resent[idx] = 1;
+        if (cfg.recovery == Recovery::Ref37 && !retrans && de.backup >= 0 && de.backup != target) {
+            // Passive replica copy of the envelope (Ref. [37] replication).
+            bytes(de.e, "b_data", sz);
+            A(de.e).add("b_rep", static_cast<double>(sz));
+            const int b = de.backup;
+            const uint64_t binc = nodes[b].incarnation;
+            if (nodes[b].alive) {
+                DE* bp = &de;
+                at(now + nodes[b].net_s + sz / LINK_BYTES_PER_S, [this, bp, idx, b, binc]() {
+                    if (nodes[b].alive && nodes[b].incarnation == binc && !bp->finalized) bp->rep_held[idx] = 1;
+                });
+            }
+        }
         if (!n.alive) {
             noteLost(de, idx, target);
             return;
@@ -862,6 +931,37 @@ struct Simulation::Impl {
 
     // Report admission at a fog enclave (Eq. report-validation) and atomic
     // inclusion into the micro-slot aggregate (Eq. atomic-report-inclusion).
+    // Completion of an admitted report at node j (service time svc).
+    std::function<void()> admitted(DE* dp, uint32_t idx, int j, double t_sent, double svc) {
+        return [this, dp, idx, j, t_sent, svc]() {
+                DE& de = *dp;
+                Node& n = nodes[j];
+                n.ep_admitted[de.e]++;
+                n.ep_service[de.e] += svc;
+                const double lat = now - t_sent;
+                n.win_lat += lat;
+                n.win_lat_n++;
+                if (de.t_admit[idx] < 0) {
+                    de.t_admit[idx] = now;
+                    audit.reports_admitted++;
+                }
+                de.rec_cost_sum += svc * 1000.0 + nodes[j].net_s * 1000.0;
+                de.rec_cost_n++;
+                run_rec_sum += svc * 1000.0 + nodes[j].net_s * 1000.0;
+                run_rec_n++;
+                LocalSlot& ls = localSlot(localDE(j, de), de.rep[idx].k);
+                if (ls.closed) markDirty(de, j, static_cast<int>(de.rep[idx].k));
+        };
+    }
+
+    // Ref. [24] per-sensor signing keys (created on first use).
+    std::map<std::pair<int, uint32_t>, std::unique_ptr<SigningKey>> sensor_keys;
+    const SigningKey& sensorKey(int domain, uint32_t sensor) {
+        auto& k = sensor_keys[{domain, sensor}];
+        if (!k) k = std::make_unique<SigningKey>();
+        return *k;
+    }
+
     void admit(DE& de, uint32_t idx, int j, double t_sent) {
         DE* dp = &de;
         enqueue(j, de.e, [this, dp, idx, j, t_sent]() -> Done {
@@ -888,6 +988,26 @@ struct Simulation::Impl {
             CpuTimer t;
             const Envelope& env = de.env[idx];
             const Domain& d = domains[de.i];
+            if (cfg.recovery == Recovery::Ref24) {
+                // Ref. [24] edge: verify the sensor signature, then aggregate
+                // the Paillier ciphertext as received (no decryption).
+                Bytes msg = env.aad;
+                msg.insert(msg.end(), env.ct.begin(), env.ct.end());
+                if (env.aad != aadFor(de, r) || !verifySignature(sensorKey(de.i, r.sensor).pkey(), msg, env.psig)) {
+                    audit.auth_failures++;
+                    return {t.ms(), nullptr};
+                }
+                BnPtr c = bnNew();
+                if (!BN_bin2bn(env.ct.data(), static_cast<int>(env.ct.size()), c.get()))
+                    throw std::runtime_error("ciphertext decoding failed");
+                LocalSlot& ls = localSlot(L, r.k);
+                ops.mulInto(ls.C.get(), c.get());
+                ls.cover.push_back(idx);
+                L.included[idx] = 1;
+                const double ms = t.ms();
+                report_cpu_samples.push_back(ms);
+                return {ms, admitted(dp, idx, j, t_sent, ms / 1000.0 / (FOG_SPEED_SCALE * n.speed))};
+            }
             Bytes mac_in = env.aad;
             mac_in.insert(mac_in.end(), env.nonce.begin(), env.nonce.end());
             mac_in.insert(mac_in.end(), env.ct.begin(), env.ct.end());
@@ -919,26 +1039,7 @@ struct Simulation::Impl {
             L.included[idx] = 1;
             const double ms = t.ms();
             report_cpu_samples.push_back(ms);
-            const double svc = ms / 1000.0 / (FOG_SPEED_SCALE * n.speed);
-            return {ms, [this, dp, idx, j, t_sent, svc]() {
-                DE& de = *dp;
-                Node& n = nodes[j];
-                n.ep_admitted[de.e]++;
-                n.ep_service[de.e] += svc;
-                const double lat = now - t_sent;
-                n.win_lat += lat;
-                n.win_lat_n++;
-                if (de.t_admit[idx] < 0) {
-                    de.t_admit[idx] = now;
-                    audit.reports_admitted++;
-                }
-                de.rec_cost_sum += svc * 1000.0 + nodes[j].net_s * 1000.0;
-                de.rec_cost_n++;
-                run_rec_sum += svc * 1000.0 + nodes[j].net_s * 1000.0;
-                run_rec_n++;
-                LocalSlot& ls = localSlot(localDE(j, de), de.rep[idx].k);
-                if (ls.closed) markDirty(de, j, static_cast<int>(de.rep[idx].k));
-            }};
+            return {ms, admitted(dp, idx, j, t_sent, ms / 1000.0 / (FOG_SPEED_SCALE * n.speed))};
         });
     }
 
@@ -1064,6 +1165,7 @@ struct Simulation::Impl {
                 const size_t sz = m->msg.size() + m->sig.size();
                 bytes(de.e, "b_coord", sz);
                 A(de.e).add("checkpoint_bytes", static_cast<double>(sz));
+                if (cfg.recovery == Recovery::Ref38) A(de.e).add("b_mig", static_cast<double>(sz));  // standby sync
                 m->t_sent = now;
                 de.c_cp += (now - t_enq) * 1000.0;  // fog part (queue + service)
                 const double arr = uplinkArrival(j, sz);
@@ -1209,6 +1311,7 @@ struct Simulation::Impl {
     void periodicAssessment() {
         if (now > end_time) return;
         at(now + ASSESS_INTERVAL_S, [this]() { periodicAssessment(); });
+        if (cfg.scheduler == Scheduler::Ref22 && ++assess_rounds % DQN_FED_PERIOD == 0) federatedAverage();
         for (auto& row : des)
             for (auto& dep : row)
                 if (dep && !dep->finalized && now >= dep->t0) assess(*dep, false);
@@ -1234,6 +1337,15 @@ struct Simulation::Impl {
         enqueue(KRM, de.e, [this, dp, detection, t_enq]() -> Done {
             DE& de = *dp;
             if (de.finalized) return {};
+            if (baselineScheduler() && !detection && views[de.owner].available) {
+                MeasuredTimer mt;
+                const int cand = baselineDecide(de);
+                A(de.e).sample("scheduler_cpu_ms", mt.ms());
+                return {0.0, [this, dp, cand, t_enq]() {
+                    A(dp->e).sample("scheduling_latency_ms", (now - t_enq) * 1000.0);
+                    if (cand >= 0) delegateActive(*dp, cand);
+                }};
+            }
             CpuTimer t;
             const Domain& d = domains[de.i];
             const Thresholds& tau = d.aflto.tau;
@@ -1250,6 +1362,10 @@ struct Simulation::Impl {
             int cand = -1;
             if (mode == RecoveryMode::Failover || mode == RecoveryMode::Delegation)
                 cand = selectCandidate(own, tau);
+            // Ref. [37] / [38]: failover goes to the designated replica / standby.
+            if (mode == RecoveryMode::Failover && de.backup >= 0 && de.backup != own &&
+                views[de.backup].available && nodes[de.backup].alive)
+                cand = de.backup;
             const double ms = t.ms();
             return {ms, [this, dp, mode, ru, tau, cand, avail, t_enq, detection]() {
                 DE& de = *dp;
@@ -1286,6 +1402,231 @@ struct Simulation::Impl {
         de.activations++;
         audit.max_activations_per_domain_epoch =
             std::max<int64_t>(audit.max_activations_per_domain_epoch, de.activations);
+    }
+
+    // Active delegation: future micro-slots of de move to cand (DSP).
+    // guarded = the caller already passed allowNonEmergency.
+    bool delegateActive(DE& de, int cand, bool guarded = false) {
+        if (de.finalized || cand < 0 || cand == de.owner) return false;
+        std::vector<int> future;
+        for (int k = 0; k < de.m; ++k)
+            if (de.slotStart(k) >= now + DELEGATION_LEAD_S && de.writer[k] == de.owner) future.push_back(k);
+        if (future.empty()) return false;
+        if (!guarded && !allowNonEmergency(de.rc, now, T_COOL_S, B_MAX, de.deadline)) return false;
+        activation(de, false);
+        views[cand].reserved = true;
+        audit.delegations_active++;
+        A(de.e).add("delegations_active", 1);
+        A(de.e).add("migrations", 1);
+        for (int k : future) {
+            de.writer[k] = cand;
+            de.writer_changed[k] = 1;
+            nodes[cand].ep_assigned[de.e] += static_cast<int64_t>(de.E[k].size());
+        }
+        de.scope_nodes.insert(cand);
+        sendDsp(de, cand, future);
+        return true;
+    }
+
+    // ---- External baseline schedulers ------------------------------------
+    // Ref. [24] has no sensor-side retransmission buffer.
+    bool retransOn() const { return cfg.retransmission && cfg.recovery != Recovery::Ref24; }
+    int leastLoadedOther(int owner) const {
+        int best = -1;
+        for (size_t j = 0; j < nodes.size(); ++j) {
+            if (static_cast<int>(j) == owner || !views[j].available || !nodes[j].alive) continue;
+            if (best < 0 || views[j].cur.W < views[best].cur.W) best = static_cast<int>(j);
+        }
+        return best;
+    }
+
+    bool baselineScheduler() const {
+        return cfg.scheduler == Scheduler::Ref22 || cfg.scheduler == Scheduler::Ref37 ||
+               cfg.scheduler == Scheduler::Ref38;
+    }
+    std::vector<int> baselineCandidates(int owner) const {
+        std::vector<int> c;
+        for (size_t j = 0; j < nodes.size(); ++j)
+            if (static_cast<int>(j) != owner && views[j].available && views[j].attested && fresh(static_cast<int>(j)) &&
+                !views[j].reserved)
+                c.push_back(static_cast<int>(j));
+        return c;
+    }
+    void baselineObserve(int j, const NodeState& s) {
+        auto& h = w_hist[j];
+        h.push_back(s.W);
+        while (static_cast<int>(h.size()) > REF37_HISTORY) h.pop_front();
+        ew_fast[j] = REF38_ALPHA_FAST * s.W + (1 - REF38_ALPHA_FAST) * ew_fast[j];
+        ew_slow[j] = REF38_ALPHA_SLOW * s.W + (1 - REF38_ALPHA_SLOW) * ew_slow[j];
+    }
+    double ref37Load(int j) const {  // mean + kappa * std of recent utilization
+        const auto& h = w_hist[j];
+        if (h.empty()) return views[j].cur.W;
+        double m = 0;
+        for (double x : h) m += x;
+        m /= h.size();
+        double v = 0;
+        for (double x : h) v += (x - m) * (x - m);
+        const double sd = h.size() > 1 ? std::sqrt(v / (h.size() - 1)) : 0.0;
+        return m + REF37_KAPPA * sd;
+    }
+    double ref38Pred(int j) const { return std::max(ew_fast[j], ew_slow[j]); }
+    int openDomainsOwned(int j) const {
+        int n = 0;
+        for (auto& row : des)
+            for (auto& dep : row)
+                if (dep && !dep->finalized && dep->owner == j && now >= dep->t0) n++;
+        return n;
+    }
+    std::vector<double> dqnState(const DE& de) const {
+        const View& v = views[de.owner];
+        double others = 0;
+        int n = 0;
+        for (size_t j = 0; j < nodes.size(); ++j)
+            if (static_cast<int>(j) != de.owner && views[j].available) {
+                others += views[j].cur.W;
+                n++;
+            }
+        return {v.cur.W, v.cur.Q, v.cur.L, n ? others / n : 0.0, de.priority / 2.0};
+    }
+    int baselineDecide(DE& de) {
+        const int own = de.owner;
+        std::vector<int> cand = baselineCandidates(own);
+        if (cfg.scheduler == Scheduler::Ref37) {
+            const double lo = ref37Load(own);
+            if (lo <= REF37_OVERLOAD || cand.empty()) return -1;
+            int best = -1;
+            double bl = kInf;
+            for (int j : cand)
+                if (ref37Load(j) < bl) {
+                    bl = ref37Load(j);
+                    best = j;
+                }
+            return bl + REF37_MARGIN < lo ? best : -1;
+        }
+        if (cfg.scheduler == Scheduler::Ref38) {
+            const double u = ref38Pred(own);
+            if (u <= REF38_ADJ_THRESHOLD || cand.empty()) return -1;
+            const double share = u / std::max(1, openDomainsOwned(own));  // this domain's predicted load
+            int best = -1;
+            double bu = kInf;
+            for (int j : cand)
+                if (ref38Pred(j) + share < bu) {
+                    bu = ref38Pred(j) + share;
+                    best = j;
+                }
+            return bu < u ? best : -1;
+        }
+        // Ref. [22] FedDQN on the owner's agent.
+        if (de.priority < 0) kmeansPriorities(de.e);
+        DqnAgent& ag = dqn[own];
+        const std::vector<double> s = dqnState(de);
+        const auto key = std::make_pair(de.i, de.e);
+        MeasuredTimer train;
+        auto it = dqn_pending.find(key);
+        if (it != dqn_pending.end()) {
+            // Reward of the previous decision on this domain-epoch: lower
+            // utilization, queue and latency at its node are better.
+            const View& pv = views[it->second.node];
+            const double r = -(pv.cur.Q + pv.cur.L + std::max(0.0, pv.cur.W - DQN_TARGET_UTIL));
+            DqnAgent& pa = dqn[it->second.node];
+            pa.replay.push_back({it->second.s, it->second.a, r, s});
+            if (static_cast<int>(pa.replay.size()) > DQN_REPLAY) pa.replay.pop_front();
+            for (int b = 0; b < DQN_BATCH && !pa.replay.empty(); ++b) {
+                const DqnSample& x = pa.replay[brng() % pa.replay.size()];
+                const auto q2 = pa.net.forward(x.s2);
+                const double target = x.r + DQN_GAMMA * *std::max_element(q2.begin(), q2.end());
+                pa.net.train(x.s, x.a, target, DQN_LR);
+            }
+            dqn_pending.erase(it);
+        }
+        A(de.e).add("training_cpu_ms", train.ms());
+        std::sort(cand.begin(), cand.end(), [&](int a, int b) {
+            return views[a].cur.W != views[b].cur.W ? views[a].cur.W < views[b].cur.W : a < b;
+        });
+        int a;
+        if (std::uniform_real_distribution<double>(0, 1)(brng) < dqn_eps)
+            a = static_cast<int>(brng() % kDqnActions);
+        else
+            a = ag.net.getBestAction(s);
+        dqn_eps = std::max(DQN_EPS_MIN, dqn_eps * DQN_EPS_DECAY);
+        ag.decisions++;
+        dqn_pending[key] = {s, a, own};
+        if (a == 0 || a > static_cast<int>(cand.size())) return -1;
+        const int target = cand[static_cast<size_t>(a - 1)];
+        dqn_pending[key].node = target;
+        return target;
+    }
+    // Ref. [22] K-means (K = 3) over the epoch's domain tasks, features
+    // [expected reports, owner utilization]; clusters ranked by centroid
+    // report volume give the task priority.
+    void kmeansPriorities(int e) {
+        std::vector<DE*> v;
+        for (auto& dep : des[e])
+            if (dep) v.push_back(dep.get());
+        double nmax = 1;
+        for (DE* d : v) nmax = std::max(nmax, static_cast<double>(d->rep.size()));
+        std::vector<std::array<double, 2>> x;
+        for (DE* d : v) x.push_back({d->rep.size() / nmax, views[d->owner].cur.W});
+        const int K = std::min<int>(3, static_cast<int>(x.size()));
+        std::vector<std::array<double, 2>> c(K);
+        std::vector<size_t> order(x.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return x[a][0] < x[b][0]; });
+        for (int k = 0; k < K; ++k) c[k] = x[order[(order.size() - 1) * k / std::max(1, K - 1)]];
+        std::vector<int> as(x.size(), 0);
+        for (int it = 0; it < 100; ++it) {
+            bool moved = false;
+            for (size_t p = 0; p < x.size(); ++p) {
+                int best = 0;
+                double bd = kInf;
+                for (int k = 0; k < K; ++k) {
+                    const double d = std::pow(x[p][0] - c[k][0], 2) + std::pow(x[p][1] - c[k][1], 2);
+                    if (d < bd) { bd = d; best = k; }
+                }
+                if (as[p] != best) { as[p] = best; moved = true; }
+            }
+            for (int k = 0; k < K; ++k) {
+                std::array<double, 2> s{0, 0};
+                int n = 0;
+                for (size_t p = 0; p < x.size(); ++p)
+                    if (as[p] == k) { s[0] += x[p][0]; s[1] += x[p][1]; n++; }
+                if (n) c[k] = {s[0] / n, s[1] / n};
+            }
+            if (!moved) break;
+        }
+        std::vector<int> rank(K);
+        std::iota(rank.begin(), rank.end(), 0);
+        std::sort(rank.begin(), rank.end(), [&](int a, int b) { return c[a][0] < c[b][0]; });
+        std::vector<int> pr(K);
+        for (int r = 0; r < K; ++r) pr[rank[r]] = r;
+        for (size_t p = 0; p < v.size(); ++p) v[p]->priority = pr[as[p]];
+    }
+
+    // Federated averaging of the node agents (weighted by decisions); the
+    // model upload and download are coordination traffic (B_fed).
+    void federatedAverage() {
+        if (dqn.empty()) return;
+        MeasuredTimer t;
+        const size_t P = static_cast<size_t>(dqn[0].net.numParameters());
+        std::vector<double> g(P, 0.0);
+        double tot = 0;
+        int part = 0;
+        for (size_t j = 0; j < dqn.size(); ++j) {
+            if (!nodes[j].alive) continue;
+            const double w = static_cast<double>(std::max<int64_t>(1, dqn[j].decisions));
+            const auto wj = dqn[j].net.getWeights();
+            for (size_t p = 0; p < P; ++p) g[p] += w * wj[p];
+            tot += w;
+            part++;
+        }
+        for (double& x : g) x /= tot;
+        for (size_t j = 0; j < dqn.size(); ++j)
+            if (nodes[j].alive) dqn[j].net.setWeights(g);
+        const int e = epochAt(now);
+        bytes(e, "b_coord", 2 * P * sizeof(float) * static_cast<size_t>(part));
+        A(e).add("b_fed", static_cast<double>(2 * P * sizeof(float) * static_cast<size_t>(part)));
+        A(e).add("training_cpu_ms", t.ms());
     }
 
     void execute(DE& de, RecoveryMode mode, double ru, const Thresholds& tau, int cand, bool avail) {
@@ -1341,22 +1682,7 @@ struct Simulation::Impl {
                 de.rc.active = false;
                 return;
             }
-            std::vector<int> future;
-            for (int k = 0; k < de.m; ++k)
-                if (de.slotStart(k) >= now + DELEGATION_LEAD_S && de.writer[k] == de.owner) future.push_back(k);
-            if (future.empty()) return;
-            activation(de, false);
-            views[cand].reserved = true;
-            audit.delegations_active++;
-            A(de.e).add("delegations_active", 1);
-            A(de.e).add("migrations", 1);
-            for (int k : future) {
-                de.writer[k] = cand;
-                de.writer_changed[k] = 1;
-                nodes[cand].ep_assigned[de.e] += static_cast<int64_t>(de.E[k].size());
-            }
-            de.scope_nodes.insert(cand);
-            sendDsp(de, cand, future);
+            delegateActive(de, cand, /*guarded=*/true);
             return;
         }
         }
@@ -1423,7 +1749,7 @@ struct Simulation::Impl {
         for (auto& [s, cnt] : per_sensor) bytes(de.e, "b_rec", 16 + 8 * cnt + kHmacBytes);
         DE* dp = &de;
         at(now + NET_KRM_S, [this, dp, missing]() {
-            if (!cfg.retransmission) return;
+            if (!retransOn()) return;
             for (uint32_t idx : missing) {
                 if (dp->finalized || !dp->generated[idx] || dp->acked[idx] || dp->reg_flag[idx]) continue;
                 sensorSend(*dp, idx, true);
@@ -1488,6 +1814,7 @@ struct Simulation::Impl {
         if (d.owner == old) d.owner = cand;
         d.rotate = true;  // fresh key for subsequent epochs
         audit.failovers++;
+        if (cand == de.backup) audit.backup_failovers++;
         for (DE* x : affected) {
             x->gen = d.gen_counter;
             x->owner = cand;
@@ -1633,9 +1960,18 @@ struct Simulation::Impl {
                         // old route was still in force.
                         std::vector<uint32_t> miss;
                         const double arrival = now + NET_KRM_S;
+                        const bool replica = cfg.recovery == Recovery::Ref37 && cand == de.backup;
                         for (int k : slots)
-                            for (uint32_t idx : de.E[k])
-                                if (!de.reg_flag[idx] && de.rep[idx].t_gen <= arrival) miss.push_back(idx);
+                            for (uint32_t idx : de.E[k]) {
+                                if (de.reg_flag[idx] || de.rep[idx].t_gen > arrival) continue;
+                                if (replica && de.rep_held[idx]) {
+                                    de.resent[idx] = 1;          // re-included from the replica copy
+                                    admit(de, idx, cand, now);   // local, no sensor traffic
+                                    audit.replica_reincluded++;
+                                } else {
+                                    miss.push_back(idx);
+                                }
+                            }
                         requestRetransmission(de, miss);
                         de.rc.active = false;
                         // Slots already closed are re-checkpointed by the new writer.
@@ -1808,7 +2144,7 @@ struct Simulation::Impl {
         // Every report lost at a crashed writer whose slots were restored
         // elsewhere must have been resent (tex 1944-1946), unless already
         // covered by a registered checkpoint.
-        if (cfg.retransmission)
+        if (retransOn())
             for (uint32_t idx = 0; idx < de.rep.size(); ++idx) {
                 if (de.lost_at[idx] < 0 || de.resent[idx] || de.reg_flag[idx]) continue;
                 bool restored = false;

@@ -36,6 +36,7 @@ LABEL = {
     "fixed_dmc": "Fixed-DMC", "full_plosha": "Full PLOSHA", "rmfr_nodmc": "RMFR-NoDMC",
     "full_rmfr": "Full RMFR", "plosha": "PLOSHA-RMFR", "reactive": "Reactive", "norisk": "NoRisk",
     "adaptive": "Adaptive", "risk_only": "Risk-Only", "fixed": "Fixed-m",
+    "ref22_feddqn": "Ref. [22]", "ref24_ppda": "Ref. [24]", "ref37_ftws": "Ref. [37]", "ref38_ftsec": "Ref. [38]",
 }
 # Colour follows the entity, never its rank.
 COLOR = {
@@ -43,6 +44,8 @@ COLOR = {
     "fixed_dmc": SLOTS[1], "reactive": SLOTS[1], "risk_only": SLOTS[1],
     "rmfr_nodmc": SLOTS[2], "norisk": SLOTS[2], "adaptive_slot": SLOTS[2],
     "fixed_slot": SLOTS[3], "flat_epoch": SLOTS[6], "oracle": SLOTS[5],
+    # External baselines (never in the same figure as fixed_slot / oracle).
+    "ref22_feddqn": SLOTS[4], "ref24_ppda": SLOTS[5], "ref37_ftws": SLOTS[3], "ref38_ftsec": SLOTS[7],
 }
 MARK = {k: MARKERS[i % len(MARKERS)] for i, k in enumerate(COLOR)}
 
@@ -144,7 +147,7 @@ def exp2(res, out):
     d = os.path.join(res, "exp2_scheduling")
     p = os.path.join(d, "results.csv")
     R = read_csv(p)
-    order = ["plosha", "reactive", "norisk"]
+    order = ["plosha", "reactive", "norisk", "ref22_feddqn", "ref37_ftws", "ref38_ftsec"]
     fig, ax = figure(4)
     draw(ax[0], series(R, p, "workload_imbalance", "fog_nodes"), order, "Fog nodes", r"$I_W$",
          "(a) Workload imbalance")
@@ -180,7 +183,7 @@ def exp3(res, out):
     d = os.path.join(res, "exp3_recovery")
     pa, pb = os.path.join(d, "results_failure_rate.csv"), os.path.join(d, "results_crash_timing.csv")
     A, B = read_csv(pa), read_csv(pb)
-    order = ["rmfr_nodmc", "fixed_dmc", "full_rmfr"]
+    order = ["rmfr_nodmc", "fixed_dmc", "full_rmfr", "ref24_ppda", "ref37_ftws", "ref38_ftsec"]
     fig, ax = figure(4)
     draw(ax[0], series(A, pa, "recovery_latency_ms", "failure_ratio", where={"retransmission": "on"}, scale=1e-3),
          order, "Failure ratio", "Recovery latency (s)", "(a) Recovery latency vs failure ratio")
@@ -286,7 +289,7 @@ def exp5(res, out):
     d = os.path.join(res, "exp5_communication")
     pa, pb = os.path.join(d, "results_sensors.csv"), os.path.join(d, "results_recovery.csv")
     A, B = read_csv(pa), read_csv(pb)
-    order = ["rmfr_nodmc", "fixed_dmc", "full_rmfr"]
+    order = ["rmfr_nodmc", "fixed_dmc", "full_rmfr", "ref24_ppda", "ref37_ftws", "ref38_ftsec"]
     fig, ax = figure(4)
     draw(ax[0], series(A, pa, "b_total", "sensors", scale=1e-6), order, "Sensors", "Bytes per epoch (MB)",
          "(a) Communication cost vs sensors")
@@ -312,7 +315,7 @@ def exp6(res, out):
     d = os.path.join(res, "exp6_completeness")
     p = os.path.join(d, "results.csv")
     R = read_csv(p)
-    order = ["rmfr_nodmc", "fixed_dmc", "full_rmfr"]
+    order = ["rmfr_nodmc", "fixed_dmc", "full_rmfr", "ref24_ppda", "ref37_ftws", "ref38_ftsec"]
     fig, ax = figure(4)
     draw(ax[0], series(R, p, "v_rec", "failure_ratio"), order, "Failure ratio", r"$V^{rec}$",
          "(a) Report completeness")
