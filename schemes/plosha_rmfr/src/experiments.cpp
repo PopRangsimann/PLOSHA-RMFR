@@ -623,7 +623,9 @@ void runExperiment(int e, const CliOptions& o, const SharedContext& ctx) {
     }
     if (e == 4 && o.variant.empty()) writeExp4Gap(dir, pts, inst, o.runs);
 
-    auto kv = baseProvenance("paper Exp" + std::to_string(e) + " (" + experimentDir(e) + ")", o);
+    // dir receives the TEE evidence files (snp_report.bin, snp_pubkey.der) on
+    // an SEV-SNP guest; see detectExecutionMode().
+    auto kv = baseProvenance("paper Exp" + std::to_string(e) + " (" + experimentDir(e) + ")", o, dir);
     kv.emplace_back("sweep_points", std::to_string(pts.size()));
     kv.emplace_back("threads", std::to_string(o.threads));
     kv.emplace_back("calibrated_costs", costText(ctx.cal.costs));

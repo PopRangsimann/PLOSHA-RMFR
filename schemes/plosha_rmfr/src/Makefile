@@ -11,7 +11,8 @@ SRCS = main.cpp \
        engine.cpp \
        experiments.cpp \
        metrics.cpp \
-       provenance.cpp
+       provenance.cpp \
+       sev_snp_attest.cpp
 
 OBJS = $(SRCS:.cpp=.o)
 TARGET = plosha_rmfr

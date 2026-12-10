@@ -1,8 +1,9 @@
 #!/bin/bash
 # Run every claim-verification test and write a timestamped evidence log.
-# Usage: bash run_tests.sh [--sgx-only | --no-sgx]
+# Usage: bash run_tests.sh [--sgx-only | --no-sgx | --snp-only]
 #   --no-sgx   skip T1+T6 (need benchmark output) and T7/T8 (need SGX)
 #   --sgx-only run only T1+T6 and T8 (after benchmark has finished)
+#   --snp-only run only T1+T6 (sev-snp) and T8-SNP (after run_benchmark_snp.sh)
 #   (default)  run all tests
 set -euo pipefail
 
@@ -59,9 +60,8 @@ cd "$TESTS_DIR"
 # ---------------------------------------------------------
 # T2–T5: C++ unit tests (always run, no SGX needed)
 # ---------------------------------------------------------
-if [ "$MODE" != "--sgx-only" ]; then
-    run_test "T2: Paper equations (Phase II-V) vs hand-computed values" \
-        "make -s all && ./test_equations"
+if [ "$MODE" != "--sgx-only" ] && [ "$MODE" != "--snp-only" ]; then
+    run_test "T2: Paper equations (Phase II-V) vs hand-computed values"         "make -s all && ./test_equations"
 
     run_test "T3: Cryptographic layer (Paillier, AES-GCM, HMAC, ECDSA)" \
         "./test_crypto"
@@ -94,9 +94,19 @@ fi
 # ---------------------------------------------------------
 # T1+T6: SGX provenance (needs benchmark output in exp* dirs)
 # ---------------------------------------------------------
-if [ "$MODE" != "--no-sgx" ]; then
+if [ "$MODE" != "--no-sgx" ] && [ "$MODE" != "--snp-only" ]; then
     run_test "T1+T6: SGX provenance (execution_mode + clean commit)" \
-        "bash test_sgx_provenance.sh '$ROOT_DIR/schemes/plosha_rmfr'"
+        "bash test_sgx_provenance.sh gramine-sgx '$ROOT_DIR/schemes/plosha_rmfr'"
+fi
+
+# ---------------------------------------------------------
+# T1+T6 and T8-SNP: AMD SEV-SNP run (needs run_benchmark_snp.sh output)
+# ---------------------------------------------------------
+if [ "$MODE" = "--snp-only" ]; then
+    run_test "T1+T6: SEV-SNP provenance (execution_mode + clean commit)" \
+        "bash test_sgx_provenance.sh sev-snp '$ROOT_DIR/schemes/plosha_rmfr'"
+    run_test "T8-SNP: SEV-SNP attestation, key binding, negative self-test" \
+        "bash test_tee_hardware_snp.sh '$ROOT_DIR/schemes/plosha_rmfr'"
 fi
 
 # ---------------------------------------------------------
