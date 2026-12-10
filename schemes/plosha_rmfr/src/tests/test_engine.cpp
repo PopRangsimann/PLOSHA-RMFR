@@ -1,0 +1,307 @@
+// T4: end-to-end simulation checks (Phase III-V) and the Exp1-6
+// configuration against the paper's Experimental Setup.
+
+#include "../config.hpp"
+#include "../crypto.hpp"
+#include "../engine.hpp"
+#include "../experiments.hpp"
+#include "../metrics.hpp"
+#include "assert.hpp"
+
+#include <cmath>
+#include <map>
+#include <set>
+#include <stdexcept>
+#include <string>
+
+using namespace plosha;
+
+namespace {
+const char* kDataset = "../../../../dataset/plosha_dataset.csv";
+
+struct Result {
+    std::vector<EpochMetrics> ep;
+    RunAudit audit;
+};
+
+Result run(const RunConfig& c, const SharedContext& ctx, uint64_t seed = 1) {
+    Simulation s(c, ctx, seed);
+    Result r;
+    r.ep = s.run();
+    r.audit = s.audit();
+    return r;
+}
+
+double minOf(const Result& r, const std::string& k) {
+    double m = 1e300;
+    for (auto& e : r.ep) m = std::min(m, e.get(k));
+    return m;
+}
+double maxOf(const Result& r, const std::string& k) {
+    double m = -1e300;
+    for (auto& e : r.ep) m = std::max(m, e.get(k));
+    return m;
+}
+double meanOf(const Result& r, const std::string& k) {
+    double s = 0;
+    int n = 0;
+    for (auto& e : r.ep)
+        if (e.has(k)) {
+            s += e.get(k);
+            n++;
+        }
+    if (n == 0) throw std::runtime_error("metric never measured: " + k);
+    return s / n;
+}
+RunConfig small(int epochs = 4) {
+    RunConfig c;
+    c.num_sensors = 500;
+    c.num_fog_nodes = 5;
+    c.num_epochs = epochs;
+    return c;
+}
+std::string label(const SweepPoint& p, const std::string& k) {
+    for (auto& l : p.labels)
+        if (l.first == k) return l.second;
+    return "";
+}
+}  // namespace
+
+int main() {
+    PaillierKeyPair kp(2048, 256, 16);
+    Dataset ds(kDataset);
+    SharedContext ctx{kp, ds, calibrateCosts(kp)};
+
+    TEST_SECTION("Failure-free Full PLOSHA: exact sums, full coverage");
+    {
+        Result r = run(small(), ctx);
+        ASSERT_EQ(r.audit.domain_epochs, 20, "5 domains x 4 epochs");
+        ASSERT_EQ(r.audit.decrypted_aggregates, 20, "every aggregate decrypted");
+        ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "E_sum = 0 for all aggregates");
+        ASSERT_EQ(r.audit.reports_expected, 500 * 2 * 4, "N = sensors x R x epochs");
+        ASSERT_EQ(r.audit.reports_admitted, r.audit.reports_expected, "every report admitted once");
+        ASSERT_EQ(r.audit.coverage_violations, 0, "R subset E, disjoint slots");
+        ASSERT_EQ(r.audit.failovers, 0, "no failover without failures");
+        ASSERT_EQ(minOf(r, "v_rec"), 1.0, "V_rec = 1 in every epoch");
+        ASSERT_EQ(minOf(r, "a_complete"), 1.0, "A_complete = 1");
+        ASSERT_EQ(maxOf(r, "e_sum"), 0.0, "E_sum = 0");
+        ASSERT(minOf(r, "m_selected") >= 1 && maxOf(r, "m_selected") <= M_MAX, "adaptive m* within [1, 16]");
+        ASSERT_EQ(maxOf(r, "b_rec"), 0.0, "no recovery traffic");
+        ASSERT(minOf(r, "b_data") > 0 && minOf(r, "b_coord") > 0, "data and coordination bytes measured");
+        // Envelope = a_rid(28) + nonce(12) + CT(4+16) + tag(32) = 92 bytes.
+        ASSERT_NEAR(meanOf(r, "b_data"), 500.0 * 2 * 92, 1e-6, "b_data = reports x serialized envelope size");
+        ASSERT(minOf(r, "storage_bytes") > 0, "checkpoints stored in the cloud");
+    }
+
+    TEST_SECTION("Fixed-m and burst schedule are applied (Exp2 burst regression)");
+    {
+        RunConfig c = small(4);
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = 8;
+        c.burst_from_epoch = 2;
+        c.burst_multiplier = 1.5;
+        Result r = run(c, ctx);
+        ASSERT_EQ(minOf(r, "m_selected"), 8.0, "Fixed m = 8 every epoch");
+        ASSERT_EQ(maxOf(r, "m_selected"), 8.0, "Fixed m = 8 every epoch (max)");
+        ASSERT_EQ(r.audit.reports_expected, 500 * (2 + 2 + 3 + 3), "burst x1.5 gives 3 reports per sensor from epoch 2");
+        RunConfig bad = small(2);
+        bad.burst_from_epoch = 0;
+        bad.burst_multiplier = 1.25;  // 2.5 reports is not a schedule
+        bool threw = false;
+        try { run(bad, ctx); } catch (const std::invalid_argument&) { threw = true; }
+        ASSERT(threw, "non-integer report rate is rejected, not truncated");
+    }
+
+    TEST_SECTION("Node outage with DMC: checkpoint reuse, fenced failover, full recovery");
+    {
+        RunConfig c = small(4);
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = 8;
+        c.failures_per_epoch = 1;
+        c.failure_fraction = 0.5;
+        Result r = run(c, ctx);
+        ASSERT_EQ(r.audit.nodes_failed, 4, "one crash per epoch");
+        ASSERT(r.audit.failovers >= 4, "every outage triggers a failover");
+        ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "E_sum = 0 after recovery");
+        ASSERT_EQ(minOf(r, "v_rec"), 1.0, "all reports recovered (retransmission on)");
+        ASSERT_EQ(meanOf(r, "recovery_deadline_miss"), 0.0, "no recovery deadline miss");
+        // Slots closed before t_fail - T_CP are durable: at 50% with m = 8 that
+        // is at least 3 of 4 due slots.
+        ASSERT(meanOf(r, "g_reuse") >= 0.6, "G_reuse >= 0.6 with m = 8 at mid-epoch");
+        ASSERT_NEAR(meanOf(r, "n_rec"), meanOf(r, "n_due") - meanOf(r, "n_cp"), 1e-9, "N_rec = N_due - N_cp");
+        const double det = meanOf(r, "detection_latency_ms");
+        ASSERT(det >= (T_HB_S - HEARTBEAT_INTERVAL_S) * 1000 && det <= (T_HB_S + HEARTBEAT_INTERVAL_S) * 1000 + 50,
+               "detection latency within heartbeat timeout bounds (" << det << " ms)");
+        ASSERT(maxOf(r, "b_rec") > 0, "recovery traffic measured");
+        ASSERT(r.audit.max_activations_per_domain_epoch <= r.audit.activation_bound, "activation bound holds");
+    }
+
+    TEST_SECTION("Node outage without DMC: nothing durable before epoch close");
+    {
+        RunConfig c = small(3);
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = 8;
+        c.dmc = false;
+        c.failures_per_epoch = 1;
+        Result r = run(c, ctx);
+        ASSERT_EQ(meanOf(r, "g_reuse"), 0.0, "G_reuse = 0 without DMC");
+        ASSERT_EQ(meanOf(r, "n_rec"), meanOf(r, "n_due"), "N_rec = N_due without DMC");
+        ASSERT_EQ(minOf(r, "v_rec"), 1.0, "retransmission still recovers everything");
+    }
+
+    TEST_SECTION("Retransmission disabled: lost reports stay lost and are counted");
+    {
+        RunConfig c = small(3);
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.failures_per_epoch = 1;
+        c.retransmission = false;
+        Result r = run(c, ctx);
+        ASSERT(minOf(r, "v_rec") < 1.0, "V_rec < 1 when the crashed node's open reports are not resent");
+        ASSERT_EQ(meanOf(r, "recovery_deadline_miss"), 1.0, "recovery target missed every time");
+        ASSERT(meanOf(r, "a_complete") < 1.0, "A_complete < 1");
+        ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "partial results still sum exactly");
+    }
+
+    TEST_SECTION("Communication disruptions: partial results, policy acceptance");
+    {
+        RunConfig c = small(3);
+        c.disruption_fraction = 0.02;
+        Result r = run(c, ctx);
+        ASSERT(meanOf(r, "v_rec") < 1.0 && meanOf(r, "v_rec") > 0.9, "V_rec reflects ~2% disrupted reports");
+        ASSERT(meanOf(r, "a_service_090") >= meanOf(r, "a_service_095"), "A_service monotone in tau_app (0.90 >= 0.95)");
+        ASSERT(meanOf(r, "a_service_095") >= meanOf(r, "a_service_100"), "A_service monotone in tau_app (0.95 >= 1.00)");
+        ASSERT_NEAR(meanOf(r, "a_service_100"), meanOf(r, "a_complete"), 1e-12, "tau_app = 1 equals A_complete");
+        const double s = meanOf(r, "frac_complete") + meanOf(r, "frac_partial_accepted_095") +
+                         meanOf(r, "frac_partial_rejected_095") + meanOf(r, "frac_uncommitted");
+        ASSERT_NEAR(s, 1.0, 1e-12, "outcome fractions partition all domain-epochs");
+        ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "included-sum error 0");
+    }
+
+    TEST_SECTION("Matched traces: same seed, same workload across variants");
+    {
+        RunConfig a = small(2), b = small(2);
+        b.slot_policy = SlotPolicy::Fixed;
+        b.dmc = false;
+        Result ra = run(a, ctx, 9), rb = run(b, ctx, 9);
+        ASSERT_EQ(meanOf(ra, "b_data"), meanOf(rb, "b_data"), "identical report trace (data bytes)");
+        ASSERT_EQ(ra.audit.reports_expected, rb.audit.reports_expected, "identical expected reports");
+        Result rc = run(a, ctx, 10);
+        ASSERT_EQ(rc.audit.reports_expected, ra.audit.reports_expected, "seed changes phases, not counts");
+    }
+
+    TEST_SECTION("Results writer refuses unmeasured columns");
+    {
+        MetricsCollector mc;
+        EpochMetrics e;
+        e.set("x", 1.0);
+        mc.recordEpoch(e);
+        mc.commitRun();
+        auto row = mc.summarize({{"variant", "v"}});
+        bool threw = false;
+        try {
+            MetricsCollector::writeResultsFile("/tmp/plosha_test_results.csv", {"x", "never_measured"}, {row});
+        } catch (const std::runtime_error&) { threw = true; }
+        ASSERT(threw, "a column no epoch measured is an error, not a zero");
+    }
+
+    TEST_SECTION("Exp1-6 configuration matches the paper");
+    {
+        CliOptions o;
+        o.epochs = NUM_EPOCHS;
+        ASSERT_EQ(NUM_EPOCHS, 30, "30 epochs per run");
+        ASSERT_EQ(NUM_RUNS, 30, "30 independent runs");
+        ASSERT_EQ(FIXED_M, 8, "Fixed m = 8");
+        ASSERT_EQ(M_MAX, 16, "m* in [1, 16]");
+        ASSERT_EQ(M_MAX_SENSITIVITY, 20, "sensitivity sweep to 20");
+        ASSERT_EQ(PAILLIER_KEY_BITS, 2048, "2048-bit Paillier");
+        ASSERT_EQ(HETEROGENEITY_RATIO, 5.0, "capability ratio 5:1");
+        // Exp1
+        auto p1 = experimentPoints(1, o);
+        std::set<std::string> v1, sA;
+        int nB = 0;
+        for (auto& p : p1) {
+            v1.insert(p.variant());
+            if (label(p, "scenario") == "A") {
+                sA.insert(label(p, "sensors"));
+                ASSERT(p.cfg.failures_per_epoch == 0, "Exp1 A failure-free");
+                ASSERT(p.cfg.num_sensors == 100 * p.cfg.num_fog_nodes, "Exp1 A 100 sensors/node");
+            } else {
+                nB++;
+                ASSERT(p.cfg.num_sensors == 1000 && p.cfg.num_fog_nodes == 10 && p.cfg.failures_per_epoch == 1,
+                       "Exp1 B 1000/10 one failure");
+            }
+            const std::string v = p.variant();
+            const bool dmc = v == "fixed_dmc" || v == "full_plosha";
+            ASSERT(p.cfg.dmc == dmc, "Exp1 " << v << " DMC flag");
+            if (v == "flat_epoch") ASSERT(p.cfg.slot_policy == SlotPolicy::Fixed && p.cfg.fixed_m == 1, "Flat-Epoch single slot");
+            if (v == "fixed_slot" || v == "fixed_dmc") ASSERT(p.cfg.slot_policy == SlotPolicy::Fixed && p.cfg.fixed_m == 8, v << " m = 8");
+            if (v == "adaptive_slot" || v == "full_plosha") ASSERT(p.cfg.slot_policy == SlotPolicy::Adaptive, v << " adaptive");
+        }
+        ASSERT_EQ(v1.size(), static_cast<size_t>(5), "Exp1 five configurations");
+        ASSERT(sA.count("500") && sA.count("10000"), "Exp1 sweep spans 500-10000");
+        ASSERT_EQ(nB, 15, "Exp1 B: 5 variants x {25,50,75}%");
+        // Exp2
+        auto p2 = experimentPoints(2, o);
+        std::set<int> fog;
+        for (auto& p : p2) {
+            fog.insert(p.cfg.num_fog_nodes);
+            ASSERT(p.cfg.num_sensors == 100 * p.cfg.num_fog_nodes, "Exp2 100 sensors/node");
+            ASSERT(p.cfg.burst_from_epoch == 12 && p.cfg.burst_multiplier == 1.5, "Exp2 50% burst from epoch 12");
+            ASSERT(p.cfg.degrade_from_epoch == 21 && p.cfg.degrade_node_fraction == 0.2, "Exp2 20% degraded from 21");
+        }
+        ASSERT(*fog.begin() == 5 && *fog.rbegin() == 100, "Exp2 nodes 5-100");
+        ASSERT_EQ(p2.size(), fog.size() * 3, "Exp2 PLOSHA, Reactive, NoRisk");
+        // Exp3
+        auto p3 = experimentPoints(3, o);
+        std::set<int> fails;
+        int a3 = 0, b3 = 0;
+        for (auto& p : p3) {
+            if (label(p, "scenario") == "A") {
+                a3++;
+                fails.insert(p.cfg.failures_per_epoch);
+                ASSERT(p.cfg.num_sensors == 5000 && p.cfg.num_fog_nodes == 50 && p.cfg.failure_fraction == 0.5,
+                       "Exp3 A 5000/50 at mid-epoch");
+            } else {
+                b3++;
+                ASSERT(p.cfg.num_fog_nodes == 10 && p.cfg.failures_per_epoch == 1, "Exp3 B single failure of ten");
+            }
+        }
+        ASSERT(*fails.begin() == 1 && *fails.rbegin() == 10 && fails.size() == 10, "Exp3 1-10 failures (2-20%)");
+        ASSERT_EQ(a3, 10 * 3 * 2, "Exp3 A: 10 x 3 variants x retransmission on/off");
+        ASSERT_EQ(b3, 3 * 3 * 2, "Exp3 B: 3 timings x 3 variants x retransmission on/off");
+        // Exp4
+        auto p4 = experimentPoints(4, o);
+        std::set<std::string> conds;
+        std::set<int> ms;
+        for (auto& p : p4) {
+            conds.insert(label(p, "condition"));
+            if (p.variant() == "fixed") ms.insert(p.cfg.fixed_m);
+            ASSERT(p.cfg.dmc, "Exp4 identical DMC");
+        }
+        ASSERT_EQ(conds.size(), static_cast<size_t>(5), "Exp4 five operating conditions");
+        ASSERT(ms.size() == 20 && *ms.begin() == 1 && *ms.rbegin() == 20, "Exp4 fixed m 1..20 (oracle uses 1..16)");
+        for (int m : {1, 2, 4, 8, 12, 16}) ASSERT(ms.count(m), "Exp4 includes Fixed m = " << m);
+        // Exp5
+        auto p5 = experimentPoints(5, o);
+        for (auto& p : p5)
+            if (label(p, "scenario") == "B")
+                ASSERT(p.cfg.num_fog_nodes == 50 && p.cfg.failures_per_epoch >= 1 && p.cfg.failures_per_epoch <= 10,
+                       "Exp5 recovery traffic at 50 nodes, 2-20%");
+        // Exp6
+        auto p6 = experimentPoints(6, o);
+        for (auto& p : p6)
+            ASSERT(p.cfg.num_sensors == 5000 && p.cfg.num_fog_nodes == 50 && p.cfg.disruption_fraction > 0,
+                   "Exp6 5000/50 with disruptions");
+        ASSERT_EQ(p6.size(), static_cast<size_t>(30), "Exp6 3 variants x 10 failure ratios");
+        // Variant filter
+        CliOptions f = o;
+        f.variant = "full_plosha";
+        for (auto& p : experimentPoints(1, f)) ASSERT(p.variant() == "full_plosha", "--variant filters points");
+    }
+    TEST_RESULT();
+}

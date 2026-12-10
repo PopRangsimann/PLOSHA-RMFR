@@ -41,12 +41,16 @@ public:
     // Close one independent run: average its epochs into one run mean.
     void commitRun();
 
-    // Mean and Bessel-corrected std across committed run means.
-    // Throws if no run was committed.
+    // Mean and Bessel-corrected std across committed run means, for every
+    // metric measured in all runs. Throws if no run was committed.
     SweepPointResult summarize(
         std::vector<std::pair<std::string, std::string>> labels) const;
 
     void reset();
+
+    // Per-run means of the committed runs, in commit order.
+    const std::vector<EpochMetrics>& runMeans() const { return run_means_; }
+    const std::vector<std::vector<EpochMetrics>>& runs() const { return all_runs_; }
 
     // Every recorded epoch of every committed run, one row each.
     void writeEpochRecordsFile(const std::string& filepath) const;

@@ -47,7 +47,7 @@ echo "  PLOSHA-RMFR Claim Verification — Evidence Log"
 echo "================================================================"
 echo "timestamp : $TIMESTAMP"
 echo "git_commit: $(cd "$ROOT_DIR" && git rev-parse HEAD 2>/dev/null || echo unknown)"
-echo "dirty     : $(cd "$ROOT_DIR" && git diff --quiet -- schemes/plosha_rmfr/src/ src/crypto/ 2>/dev/null && echo no || echo YES)"
+echo "dirty     : $(cd "$ROOT_DIR" && git diff --quiet HEAD -- schemes/plosha_rmfr/src/ 2>/dev/null && echo no || echo YES)"
 echo "hostname  : $(hostname)"
 echo "kernel    : $(uname -r)"
 echo "gramine   : $(gramine-sgx --version 2>&1 | head -1 || echo 'not found')"
@@ -60,17 +60,14 @@ cd "$TESTS_DIR"
 # T2–T5: C++ unit tests (always run, no SGX needed)
 # ---------------------------------------------------------
 if [ "$MODE" != "--sgx-only" ]; then
-    run_test "T2: AFLTO threshold direction" \
-        "make -s all && ./test_aflto_threshold_direction"
+    run_test "T2: Paper equations (Phase II-V) vs hand-computed values" \
+        "make -s all && ./test_equations"
 
-    run_test "T3: RMFR mode completeness (gap fix)" \
-        "./test_rmfr_mode_completeness"
+    run_test "T3: Cryptographic layer (Paillier, AES-GCM, HMAC, ECDSA)" \
+        "./test_crypto"
 
-    run_test "T4: State migration across failure" \
-        "./test_state_migration"
-
-    run_test "T5: Paillier recovery plaintext equality" \
-        "./test_paillier_recovery"
+    run_test "T4: End-to-end engine and Exp1-6 configuration" \
+        "./test_engine"
 
     # ---------------------------------------------------------
     # T7: Gramine manifest & SGX readiness (needs Gramine, no benchmark)
@@ -81,17 +78,14 @@ if [ "$MODE" != "--sgx-only" ]; then
     # ---------------------------------------------------------
     # T8: Real TEE hardware execution
     # ---------------------------------------------------------
-    run_test "T8: Real TEE hardware (teeTransform inside enclave)" \
+    run_test "T8: Real TEE hardware (report transform inside enclave)" \
         "bash test_tee_hardware.sh"
-
-    # ---------------------------------------------------------
-    # T9: Experiment configuration matches paper specification
-    # ---------------------------------------------------------
-    run_test "T9: Experiment configuration (variants, scale, seeds)" \
-        "bash test_experiment_config.sh"
 
     run_test "T10: No references to removed items" \
         "bash test_no_dead_references.sh"
+
+    run_test "T11: Planted faults are detected (no false positives)" \
+        "bash test_planted_faults.sh"
 fi
 
 # ---------------------------------------------------------

@@ -24,20 +24,18 @@ void MetricsCollector::recordEpoch(const EpochMetrics& m) {
 void MetricsCollector::commitRun() {
     if (epoch_records_.empty())
         throw std::runtime_error("commitRun() called with no recorded epochs");
-    // A metric must be present in every epoch of a run, or the run mean would
-    // silently average over a different number of epochs per metric.
-    const auto& keys = epoch_records_.front().values;
-    for (const auto& e : epoch_records_) {
-        if (e.values.size() != keys.size())
-            throw std::runtime_error("epochs of one run record different metric sets");
-        for (const auto& kv : keys)
-            if (!e.has(kv.first))
-                throw std::runtime_error("metric missing in some epochs: " + kv.first);
-    }
-    EpochMetrics mean;
-    const double n = static_cast<double>(epoch_records_.size());
+    // Run mean of each metric over the epochs that measured it. Event-based
+    // metrics (e.g. recovery latency) exist only in epochs with that event.
+    std::map<std::string, std::pair<double, int>> acc;
     for (const auto& e : epoch_records_)
-        for (const auto& kv : e.values) mean.add(kv.first, kv.second / n);
+        for (const auto& kv : e.values) {
+            if (!std::isfinite(kv.second))
+                throw std::runtime_error("non-finite value for metric " + kv.first);
+            acc[kv.first].first += kv.second;
+            acc[kv.first].second += 1;
+        }
+    EpochMetrics mean;
+    for (const auto& kv : acc) mean.set(kv.first, kv.second.first / kv.second.second);
     run_means_.push_back(mean);
     all_runs_.push_back(std::move(epoch_records_));
     epoch_records_.clear();
@@ -49,9 +47,18 @@ SweepPointResult MetricsCollector::summarize(
         throw std::runtime_error("summarize() called with no committed runs");
     SweepPointResult r;
     r.labels = std::move(labels);
+    std::set<std::string> names;
+    for (const auto& m : run_means_)
+        for (const auto& kv : m.values) names.insert(kv.first);
     const double n = static_cast<double>(run_means_.size());
-    for (const auto& kv : run_means_.front().values) {
-        const std::string& name = kv.first;
+    for (const auto& name : names) {
+        // A metric measured in some runs but not others would make the mean
+        // depend on which runs happened to see the event: it is left out, so
+        // requesting it as a results column fails in writeResultsFile.
+        bool everywhere = true;
+        for (const auto& m : run_means_)
+            if (!m.has(name)) everywhere = false;
+        if (!everywhere) continue;
         double sum = 0.0;
         for (const auto& m : run_means_) sum += m.get(name);
         const double mean = sum / n;
@@ -93,7 +100,9 @@ void MetricsCollector::writeEpochRecordsFile(const std::string& filepath) const 
     if (all_runs_.empty())
         throw std::runtime_error("writeEpochRecordsFile() with no committed runs");
     std::set<std::string> names;
-    for (const auto& kv : all_runs_.front().front().values) names.insert(kv.first);
+    for (const auto& run : all_runs_)
+        for (const auto& e : run)
+            for (const auto& kv : e.values) names.insert(kv.first);
     auto f = openOrThrow(filepath);
     f << "run,epoch";
     for (const auto& n : names) f << "," << n;
@@ -101,7 +110,10 @@ void MetricsCollector::writeEpochRecordsFile(const std::string& filepath) const 
     for (size_t r = 0; r < all_runs_.size(); ++r)
         for (size_t e = 0; e < all_runs_[r].size(); ++e) {
             f << r << "," << e;
-            for (const auto& n : names) f << "," << all_runs_[r][e].get(n);
+            for (const auto& n : names) {
+                f << ",";
+                if (all_runs_[r][e].has(n)) f << all_runs_[r][e].get(n);  // blank = not measured
+            }
             f << "\n";
         }
 }

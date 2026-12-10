@@ -1,5 +1,5 @@
 #!/bin/bash
-# T8: Verify teeTransform() executes inside a real SGX hardware enclave.
+# T8: Verify report transform() executes inside a real SGX hardware enclave.
 # Builds the test binary, signs it with Gramine-SGX, runs it inside the enclave.
 # Must be run from schemes/plosha_rmfr/src/tests/ or the repo root.
 set -euo pipefail
@@ -28,17 +28,7 @@ echo "[A] Build test_tee_hardware"
 CXX=g++
 CXXFLAGS="-std=c++17 -O2 -Wall -Wextra -pthread -I$SRC_DIR"
 LIBS="-lssl -lcrypto -lpthread"
-SRCS="test_tee_hardware.cpp \
-      $SRC_DIR/crypto_wrapper.cpp \
-      $SRC_DIR/fog_node.cpp \
-      $SRC_DIR/aflto.cpp \
-      $SRC_DIR/rmfr.cpp \
-      $SRC_DIR/ewma_predictor.cpp \
-      $SRC_DIR/sensor.cpp \
-      $SRC_DIR/plosha.cpp \
-      $SRC_DIR/metrics.cpp \
-      $CRYPTO_DIR/paillier.cpp \
-      $CRYPTO_DIR/modified_ecdsa.cpp"
+SRCS="test_tee_hardware.cpp $SRC_DIR/crypto.cpp"
 
 if $CXX $CXXFLAGS -o test_tee_hardware $SRCS $LIBS 2>&1; then
     PASS "test_tee_hardware compiled"
@@ -104,7 +94,7 @@ fi
 for expected in \
     "/dev/attestation present" \
     "my_target_info: 512 bytes" \
-    "teeTransform() runs and produces correct ciphertext"
+    "report transform() runs and produces correct ciphertext"
 do
     if echo "$OUTPUT" | grep -q "$expected"; then
         PASS "output contains: $expected"
@@ -121,7 +111,7 @@ rm -f test_tee_hardware.manifest test_tee_hardware.manifest.sgx test_tee_hardwar
 echo ""
 echo "========================================"
 if [ "$FAILURES" -eq 0 ]; then
-    echo "  ALL PASSED — teeTransform runs in real SGX hardware"
+    echo "  ALL PASSED — the report transform runs in real SGX hardware"
     exit 0
 else
     echo "  $FAILURES FAILURE(S)"

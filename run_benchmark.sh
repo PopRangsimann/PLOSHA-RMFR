@@ -20,7 +20,7 @@ make clean && make
 echo "✔ Native run complete."
 
 # Back up native results before SGX overwrites them
-PLOSHA_EXP_DIRS="exp1_ablation_aggregation exp2_scheduling_efficiency"
+PLOSHA_EXP_DIRS="exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness"
 for d in $PLOSHA_EXP_DIRS; do
   if [ -d "$SGX_OUTPUT/$d" ]; then
     mkdir -p "$SGX_OUTPUT/${d}_native"

@@ -23,7 +23,7 @@ std::string detectExecutionMode() {
 }
 
 std::vector<std::pair<std::string, std::string>>
-baseProvenance(const std::string& experiment, const ExperimentConfig& config) {
+baseProvenance(const std::string& experiment, const CliOptions& options) {
   std::vector<std::pair<std::string, std::string>> kv;
   kv.emplace_back("experiment", experiment);
 
@@ -46,14 +46,11 @@ baseProvenance(const std::string& experiment, const ExperimentConfig& config) {
 #endif
   kv.emplace_back("hostname", host);
   kv.emplace_back("execution_mode", detectExecutionMode());
-
-  std::ostringstream fr;
-  fr << config.failure_rate;
-  kv.emplace_back("epochs", std::to_string(config.num_epochs));
-  kv.emplace_back("failure_rate", fr.str() + (config.failure_rate_set
-                                                  ? " (--failure-rate)"
-                                                  : " (default)"));
-  kv.emplace_back("dataset", config.dataset_path);
+  kv.emplace_back("runs", std::to_string(options.runs));
+  kv.emplace_back("epochs", std::to_string(options.epochs));
+  kv.emplace_back("smoke", options.smoke ? "true" : "false");
+  kv.emplace_back("variant_filter", options.variant.empty() ? "none" : options.variant);
+  kv.emplace_back("dataset", options.dataset_path);
   kv.emplace_back("paillier_key_bits", std::to_string(PAILLIER_KEY_BITS));
   return kv;
 }

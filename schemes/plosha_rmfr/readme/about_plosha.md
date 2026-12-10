@@ -11,12 +11,12 @@ Use this to quickly test the code logic without the Intel SGX/Gramine LibOS over
 cd /run/media/peppo/DATA1/PLOSHA/PLOSHA-RMFR(cpp)/schemes/plosha_rmfr/src
 make clean && make
 
-# Run a single experiment (e.g., Exp 1) with 1 epoch for quick testing
-./plosha_rmfr --experiment 1 --sensors 1000 --epochs 1 \
+# Quick check of one experiment (reduced sweep, 2 runs, 3 epochs)
+./plosha_rmfr --experiment 1 --smoke --runs 2 --epochs 3 \
   --dataset ../../../dataset/plosha_dataset.csv --output ../
 
-# Run ALL 7 experiments with the full 10 epochs required by the paper
-./plosha_rmfr --experiment all --epochs 10 \
+# Run Experiments 1-6 as configured in the paper (30 runs x 30 epochs)
+./plosha_rmfr --experiment all \
   --dataset ../../../dataset/plosha_dataset.csv --output ../
 ```
 
@@ -36,13 +36,18 @@ gramine-manifest --no-check \
   plosha_rmfr.manifest.template plosha_rmfr.manifest
 
 # 2. Run the enclave (Single experiment, quick test)
-gramine-direct ./plosha_rmfr --experiment 1 --sensors 1000 --epochs 1 \
+gramine-direct ./plosha_rmfr --experiment 1 --smoke --runs 2 --epochs 3 \
   --dataset /dataset/plosha_dataset.csv --output /output
 
-# 3. Run the enclave (ALL 7 experiments, 10 epochs for final paper)
-gramine-direct ./plosha_rmfr --experiment all --epochs 10 \
+# 3. Run the enclave (Experiments 1-6, 30 runs x 30 epochs)
+gramine-direct ./plosha_rmfr --experiment all \
   --dataset /dataset/plosha_dataset.csv --output /output
 ```
 
 ## Where do the results go?
-The simulation automatically routes the output to the correct experiment folder (e.g., `schemes/plosha_rmfr/exp1_sensor_scalability/results.csv`) provided the `--output` argument points to the root of the `plosha_rmfr` directory (which is mapped to `/output` inside Gramine).
+The simulation automatically routes the output to the correct experiment folder (`exp1_ablation`, `exp2_scheduling`, `exp3_recovery`, `exp4_granularity`, `exp5_communication`, `exp6_completeness`, each with results*.csv, epoch_records.csv, audit.csv and run_metadata.txt) provided the `--output` argument points to the root of the `plosha_rmfr` directory (which is mapped to `/output` inside Gramine).
+
+## Options
+`--experiment 1-6|all`, `--variant NAME` (only sweep points of one variant), `--runs N` (default 30), `--epochs N` (default 30), `--threads N` (default: all cores), `--smoke` (reduced sweeps), `--dataset PATH`, `--output DIR`.
+
+Every run is checked inside the binary (E_sum = 0, coverage invariants, activation bound, thresholds in T, failure schedule applied); a violation aborts the experiment. Tests: `cd src/tests && bash run_tests.sh --no-sgx`.

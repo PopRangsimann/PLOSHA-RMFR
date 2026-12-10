@@ -18,7 +18,7 @@ echo "========================================"
 
 # Every PLOSHA experiment directory written by the enclave run. A missing
 # directory is a failure, not a skip, so a partial run cannot pass.
-SGX_DIRS="exp1_ablation_aggregation exp2_scheduling_efficiency"
+SGX_DIRS="exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness"
 
 METADATA_FILES=""
 for d in $SGX_DIRS; do

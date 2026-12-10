@@ -16,7 +16,7 @@ std::string detectExecutionMode();
 // Provenance shared by every experiment: enough to tie a results.csv back to
 // the code, host, and execution mode that produced it.
 std::vector<std::pair<std::string, std::string>>
-baseProvenance(const std::string& experiment, const ExperimentConfig& config);
+baseProvenance(const std::string& experiment, const CliOptions& options);
 
 } // namespace plosha
 
