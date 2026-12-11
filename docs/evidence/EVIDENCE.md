@@ -15,8 +15,8 @@ Yes, for everything the experiments measure, with a list of exact differences be
   passed in the recorded log.
 - **135 MATCH, 49 PROOF, 10 ANALYTIC, 13 DISCLOSE**: the code does what the tex says and a test proves it.
 - **15 PARTIAL, 3 MISMATCH, 5 IMPLICIT, 1 ADDITION, 1 PAPER, 2 PENDING-AWS**: listed one by one below.
-  None of them changes an Exp1-6 number except EXP2-TRAIN and EQ-3744 (both are about how traffic and CPU are
-  *reported*, not about the protocol itself).
+  Fixing them would raise overhead numbers (bytes, CPU) slightly; EQ-4403, EQ-1030, EXP2-TRAIN and EQ-3744 can
+  also change reported results. The size is unknown until they are implemented and rerun.
 
 Full per-row table with resolved `file:line` for every claim: [TRACEABILITY.md](TRACEABILITY.md) (generated).
 Machine-readable matrix: [traceability.tsv](traceability.tsv). Test log: [logs/](logs/).
@@ -79,7 +79,11 @@ T13 needs `xxd` on the machine (Ubuntu package `xxd`).
 
 ## Where the code differs from the paper
 
-### Differences in the protocol (the simulation never exercises them, so no Exp1-6 number changes)
+### Differences in the protocol
+
+The security checks here only reject replayed, late or out-of-range messages, which the simulation never sends, so
+completeness and correctness results stay the same. Implementing them adds bytes and CPU, so overhead numbers would
+rise slightly; EQ-4403 (deadline grace) and EQ-1030 (assessment scope) can also change A_complete and timing.
 
 | Row | Tex | What the tex says | What the code does |
 |---|---|---|---|
