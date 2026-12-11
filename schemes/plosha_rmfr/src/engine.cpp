@@ -731,12 +731,8 @@ struct Simulation::Impl {
         des[e].resize(domains.size());
         for (size_t i = 0; i < domains.size(); ++i) {
             Domain& d = domains[i];
-            // Rebalance to the home node when it is available again.
-            if (d.owner != d.home && views[d.home].available && views[d.home].attested) {
-                d.owner = d.home;
-                d.gen_counter++;
-                d.rotate = true;
-            }
+            // Ownership changes only through failover (tex 1891-1901): a
+            // domain stays with its failover target in later epochs.
             if (d.rotate) {
                 d.kv++;
                 d.keys[d.kv] = randomBytes(32);
@@ -2462,6 +2458,10 @@ struct Simulation::Impl {
         for (int e = 0; e < cfg.num_epochs; ++e)
             if (finalized_count[e] != static_cast<int>(domains.size()))
                 throw std::logic_error("epoch " + std::to_string(e) + " not finalized");
+        // Generations every domain went through, read from the domains
+        // themselves so any increment outside failover is counted.
+        audit.generation_changes = 0;
+        for (const Domain& d : domains) audit.generation_changes += d.gen_counter;
         audit.modeled_cpu_ms = ctx.cal.model.ms(threadOps() - ops0);
         audit.measured_cpu_ms = threadCpuMs() - cpu0;
         std::vector<EpochMetrics> out(cfg.num_epochs);

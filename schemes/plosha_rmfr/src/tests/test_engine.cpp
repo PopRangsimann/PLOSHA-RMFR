@@ -327,7 +327,11 @@ int main() {
         c.failure_fraction = 0.5;
         Result r = run(c, ctx);
         ASSERT_EQ(r.audit.nodes_failed, 4, "one crash per epoch");
-        ASSERT(r.audit.failovers >= 4, "every outage triggers a failover");
+        // Ownership changes only by failover (tex 1891-1901), so a later
+        // outage can hit a node that owns no domain any more: every outage
+        // of an owner must end in a failover.
+        ASSERT(r.audit.owner_crashes >= 3 && r.audit.failovers >= r.audit.owner_crashes,
+               "every owner outage triggers a failover (" << r.audit.failovers << " for " << r.audit.owner_crashes << ")");
         ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "E_sum = 0 after recovery");
         ASSERT_EQ(minOf(r, "v_rec"), 1.0, "all reports recovered (retransmission on)");
         ASSERT_EQ(meanOf(r, "recovery_deadline_miss"), 0.0, "no recovery deadline miss");
@@ -346,7 +350,7 @@ int main() {
                       r.audit.owner_crashes_guard_blocked + r.audit.owner_crashes_unassessed,
                   "every owner outage has an allowed outcome");
         ASSERT_EQ(r.audit.owner_crashes_unexplained, 0, "no owner outage left unexplained");
-        ASSERT(r.audit.owner_crashes_fenced >= 4, "owner outages end in a fenced failover");
+        ASSERT_EQ(r.audit.owner_crashes_fenced, r.audit.owner_crashes, "owner outages end in a fenced failover");
         ASSERT_EQ(r.audit.unauthorized_unexplained, 0, "rejected reports only at reassigned slots or crashed nodes");
     }
 
@@ -416,15 +420,15 @@ int main() {
         // its reports reach the dead owner. The failover does not transfer that
         // slot, yet the reports are missing and due: U_due = E_due \ R (tex
         // 1540-1548) must include them in the failover's retransmission batch
-        // (counted as lost_outside_moved). Two outages per epoch at 25% with
-        // seed 5 produce such reports under the reference calibration.
+        // (counted as lost_outside_moved). Three outages per epoch at 50% with
+        // seed 15 produce such reports under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
         c.num_fog_nodes = 10;
         c.num_epochs = 3;
-        c.failures_per_epoch = 2;
-        c.failure_fraction = 0.25;
-        Result r = run(c, ctx, 5);
+        c.failures_per_epoch = 3;
+        c.failure_fraction = 0.5;
+        Result r = run(c, ctx, 15);
         const int64_t outside = r.audit.lost_outside_moved, not_resent = r.audit.lost_not_resent,
                       delegations = r.audit.delegations_active, failovers = r.audit.failovers;
         ASSERT(delegations > 0 && failovers > 0, "delegations (" << delegations << ") and failovers (" << failovers << ") exercised");
@@ -437,21 +441,18 @@ int main() {
         // A delegation credential issued under generation g reaches its
         // recipient after the owner failed over (g + 1): the recipient refuses
         // it (stale), and the KRM must return the slots to the new owner, with
-        // keys, route update and U_due resend. Exp4 overload_failure, fixed
-        // m = 9, smoke settings, run 0 hits this under the reference calibration.
-        CliOptions so;
-        so.smoke = true;
-        so.runs = 2;
-        so.epochs = 4;
-        bool found = false;
-        for (const auto& p : experimentPoints(4, so)) {
-            if (label(p, "condition") != "overload_failure" || label(p, "fixed_m") != "9") continue;
-            found = true;
-            Result r = run(p.cfg, ctx, runSeed(0));
-            ASSERT(r.audit.delegation_stale > 0, "stale delegation credential refused by its recipient (" << r.audit.delegation_stale << ")");
-            ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (refused delegation)");
-        }
-        ASSERT(found, "Exp4 overload_failure fixed m = 9 point exists");
+        // keys, route update and U_due resend. Three outages per epoch at 25%
+        // over four epochs with seed 38 hits this under the reference
+        // calibration.
+        RunConfig c;
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.num_epochs = 4;
+        c.failures_per_epoch = 3;
+        c.failure_fraction = 0.25;
+        Result r = run(c, ctx, 38);
+        ASSERT(r.audit.delegation_stale > 0, "stale delegation credential refused by its recipient (" << r.audit.delegation_stale << ")");
+        ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (refused delegation)");
     }
 
     TEST_SECTION("Delegation under burst and degraded nodes");
@@ -501,6 +502,8 @@ int main() {
                "[REC-CRED] replacements verified RC and FSM (" << a.recovery_creds_verified << " for " << a.failovers << " failovers)");
         ASSERT_EQ(a.commitments_verified, a.domain_epochs, "[CMT] cloud verified one commitment per domain-epoch");
         ASSERT_EQ(a.key_rotations_forced, 0, "[KEYUSE] no key reaches half the AEAD limit in a run");
+        ASSERT(a.failovers > 0 && a.generation_changes == a.failovers,
+               "[OWNER] ownership generation changes only by failover (" << a.generation_changes << " for " << a.failovers << ")");
     }
 
     TEST_SECTION("External baselines inside the common engine");

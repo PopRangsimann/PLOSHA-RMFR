@@ -490,6 +490,7 @@ int main() {
         // that drifts after a tex edit fails this test.
         const std::map<std::string, std::string> kw = {
         {"1765-1781", "DSP_i(t)=\\big("},
+        {"1891-1901", "(g_i,Owner_i)"},
         {"1776-1781", "signed credential binding"},
         {"3889-3921", "\\label{tab:experimental-parameters}"},
         {"622-623", "Key rotation is enforced before counter exhaustion"},

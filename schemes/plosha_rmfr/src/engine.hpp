@@ -160,6 +160,7 @@ struct RunAudit {
     int64_t recovery_creds_verified = 0, recovery_cred_stale = 0, recovery_cred_expired = 0;
     int64_t commitments_verified = 0;
     int64_t sched_latency_below_cpu = 0;  // decision finished sooner than its own CPU time
+    int64_t generation_changes = 0;       // sum of the domains' ownership generations at run end
     int64_t lost_outside_moved = 0;  // lost at the failed writer, slot not transferred, resent via U_due
     int64_t replica_reincluded = 0;
     int64_t backup_failovers = 0;      // Ref. [37]/[38]: failovers to the designated replica/standby    // Ref. [37]: reports re-included from the replica       // lost at a crashed writer, slot restored, never resent  // rejected at a slot whose writer never changed

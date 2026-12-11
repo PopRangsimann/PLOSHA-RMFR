@@ -48,6 +48,7 @@ MUTATIONS=(
 "crash resend limited to the transferred slots|engine.cpp|s/const std::set<int> moved\(slots\.begin\(\), slots\.end\(\)\);\n(\s+)for \(int k = 0; k < de\.m; \+\+k\)/const std::set<int> moved(slots.begin(), slots.end());\n\$1for (int k : slots)/|test_engine|resent via U_due"
 "calibration reader accepts load_threads 0|engine.cpp|s/if \(!\(lt >= 1 && /if (!(lt >= 0 \&\& /|test_engine|load_threads = 0 is rejected"
 "Ref22 never federates|engine.cpp|s/if \(cfg\.scheduler == Scheduler::Ref22 && \+\+assess_rounds % DQN_FED_PERIOD == 0\) federatedAverage\(\);//|test_engine|Ref22 federated averaging traffic measured"
+"owner returns to its home node each epoch|engine.cpp|s/            if \(d\.rotate\) \{/            if (d.owner != d.home \&\& views[d.home].available \&\& views[d.home].attested) { d.owner = d.home; d.gen_counter++; d.rotate = true; }\n            if (d.rotate) {/|test_engine|ownership generation changes only by failover"
 "refused delegation slots not returned to the owner|engine.cpp|s/if \(!back\.empty\(\)\)\n(\s+)at\(/if (false)\n\$1at(/|test_engine|was resent (refused delegation)"
 "DSP omits Pred_l|engine.cpp|s/    for \(double x : \{f\.cap, f\.fe, f\.risk\}\) putU64\(b, fixed9\(x\)\);\n//|test_engine|DSP signs"
 "delegation credential omits the key version|engine.cpp|s/    putU32\(b, f\.kv\);\n//|test_engine|credential binds domain"
