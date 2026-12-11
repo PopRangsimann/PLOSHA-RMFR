@@ -55,9 +55,27 @@ Machine-readable matrix: [traceability.tsv](traceability.tsv). Test log: [logs/]
 Run it yourself: `cd schemes/plosha_rmfr/src/tests && bash run_tests.sh --no-sgx`
 (T16 writes `docs/evidence/TRACEABILITY.md` from the run's own log).
 
-## Test results (container, Ubuntu, g++ 13, OpenSSL 3)
+## Test results
 
-RESULTS_PLACEHOLDER
+One `run_tests.sh --no-sgx` run on commit `7a56954` (tree clean), log
+[`logs/2026-12-11T071605Z.log`](logs/2026-12-11T071605Z.log). **10 of 10 suites passed, ALL TESTS PASSED.**
+T7/T8 (Gramine-SGX hardware) are not part of this run; the SEV-SNP hardware checks (T1+T6, T8-SNP) run on the AWS
+instance with `--snp-only`.
+
+| Suite | What it checks | Hard checks passed | Result |
+|---|---|---|---|
+| T2 | Paper equations (Phase II-V) vs hand-computed values | 102 | PASS |
+| T3 | Cryptographic layer (Paillier, AES-GCM, HMAC, ECDSA) | 26 | PASS |
+| T4 | End-to-end engine and Exp1-6 configuration | 804 | PASS |
+| T10 | No references to removed items | 65 | PASS |
+| T11 | Planted faults in the code are each caught by a named assertion | 28 of 28 | PASS |
+| T12 | Same seed and calibration give identical result files on 1 or 3 threads | 4 files, 0 differences | PASS |
+| T13 | SEV-SNP tooling self-test on synthetic evidence | 57 | PASS |
+| T14 | Paper trace (new) | 75 | PASS |
+| T15 | Statistical analysis (new) | 8 | PASS |
+| T16 | Traceability matrix: 173/173 equations, 234/234 rows, 14/14 planted corruptions caught (new) | 18 | PASS |
+
+T13 needs `xxd` on the machine (Ubuntu package `xxd`).
 
 ## Where the code differs from the paper
 
