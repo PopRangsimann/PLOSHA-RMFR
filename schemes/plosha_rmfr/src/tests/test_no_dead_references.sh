@@ -40,8 +40,9 @@ determineFinalAggregate ecdsaVerify clearMicroSlots sensorsForFog
 totalReadings setActive isActive runSweep runExp3_FailureRate
 runExp4_LossExposure runExp5_RecoveryComm runExp6_AFLTOAblation
 computeAverages writeAblationResultsFile writeSchedulingResultsFile
-DESEngine CryptoWrapper groupByEpoch teeTransform ExperimentConfig"
-SEARCH_PATHS="schemes/plosha_rmfr/src run_benchmark.sh run_benchmark_native.sh"
+DESEngine CryptoWrapper groupByEpoch teeTransform ExperimentConfig
+attestationKeyForSnp"
+SEARCH_PATHS="schemes/plosha_rmfr/src run_benchmark.sh run_benchmark_native.sh run_benchmark_snp.sh aws"
 for sym in $REMOVED_SYMBOLS; do
     # Exclude this test file itself.
     HITS=$(grep -rnw --include='*.cpp' --include='*.hpp' --include='*.sh' \

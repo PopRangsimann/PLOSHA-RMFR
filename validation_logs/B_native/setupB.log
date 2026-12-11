@@ -1,0 +1,4 @@
+pkgs ok: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)
+52690d0 Add AMD SEV-SNP attestation and SNP benchmark runner
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -DGIT_COMMIT='"52690d0"' -o plosha_rmfr main.cpp des_engine.cpp dataset_loader.cpp crypto_wrapper.cpp sensor.cpp fog_node.cpp ewma_predictor.cpp plosha.cpp rmfr.cpp aflto.cpp metrics.cpp provenance.cpp sev_snp_attest.cpp ../../../src/crypto/paillier.cpp ../../../src/crypto/modified_ecdsa.cpp -lssl -lcrypto -lpthread
+-rwxrwxr-x 1 ubuntu ubuntu 276376 Dec 10 09:24 plosha_rmfr
