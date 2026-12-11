@@ -390,7 +390,7 @@ int main() {
         // tracks every lost report individually, so the check does not depend
         // on overload elsewhere.
         int failovers = 0;
-        int64_t not_resent = 0, rejected = 0, unexplained = 0;
+        int64_t not_resent = 0, rejected = 0, unexplained = 0, duplicates = 0, sum_errors = 0;
         // Two and three outages per epoch: the first loses in-flight reports
         // without the fix, the second also exercises rejections at restarted
         // or reassigned writers.
@@ -406,11 +406,39 @@ int main() {
             not_resent += r.audit.lost_not_resent;
             rejected += r.audit.unauthorized_reports;
             unexplained += r.audit.unauthorized_unexplained;
+            duplicates += r.audit.duplicates_rejected;
+            sum_errors += r.audit.nonzero_sum_errors;
         }
         ASSERT(rejected > 0, "rejections at restarted or reassigned writers exercised (" << rejected << ")");
         ASSERT_EQ(unexplained, 0, "every rejected report is at a restarted node or a reassigned slot");
         ASSERT(failovers >= 60, "enough failovers exercised (" << failovers << ")");
         ASSERT_EQ(not_resent, 0, "every report lost at a crashed writer was resent (route-update race)");
+        // Resends after a crash can deliver a report that was already
+        // included; it must be rejected, not added a second time.
+        ASSERT(duplicates > 0, "[DUP] resent reports already included are rejected as duplicates (" << duplicates << ")");
+        ASSERT_EQ(sum_errors, 0, "E_sum = 0 with duplicates resent");
+    }
+
+    TEST_SECTION("Stale route at a live node: rejection explained by the slot reassignment");
+    {
+        // After a delegation or failover moves a slot, reports on the old
+        // route reach a live node that is no longer the slot's writer. It
+        // rejects them (AuthorizedWriter) and they are explained by the
+        // reassignment, not by a crash. Three outages per epoch at 25% over
+        // three epochs with seed 7 produce such rejections under the
+        // reference calibration.
+        RunConfig c;
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.num_epochs = 3;
+        c.failures_per_epoch = 3;
+        c.failure_fraction = 0.25;
+        Result r = run(c, ctx, 7);
+        ASSERT(r.audit.unauthorized_reassigned > 0,
+               "reports rejected at a live node whose slot was reassigned (" << r.audit.unauthorized_reassigned << ")");
+        ASSERT_EQ(r.audit.unauthorized_unexplained, 0,
+                  "every rejected report is at a restarted node or a reassigned slot (stale route at a live node)");
+        ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (stale route at a live node)");
     }
 
     TEST_SECTION("U_due after a crash covers slots delegated away on a stale route");

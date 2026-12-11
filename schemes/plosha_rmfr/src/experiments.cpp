@@ -457,7 +457,7 @@ const char* kAuditCols[] = {"reports_expected", "reports_admitted", "duplicates_
                             "assess_critical", "assess_unavailable", "delegation_credentials_issued",
                             "delegation_credentials_verified", "delegation_stale", "delegation_expired",
                             "recovery_creds_verified", "recovery_cred_stale", "recovery_cred_expired",
-                            "commitments_verified", "lost_outside_moved", "sched_latency_below_cpu", "generation_changes", "modeled_cpu_us", "measured_cpu_us"};
+                            "commitments_verified", "lost_outside_moved", "sched_latency_below_cpu", "generation_changes", "unauthorized_reassigned", "modeled_cpu_us", "measured_cpu_us"};
 std::vector<int64_t> auditValues(const RunAudit& a) {
     return {a.reports_expected, a.reports_admitted, a.duplicates_rejected, a.auth_failures,
             a.stale_checkpoints_rejected, a.checkpoints_registered, a.failovers, a.micro_recoveries,
@@ -471,7 +471,7 @@ std::vector<int64_t> auditValues(const RunAudit& a) {
             a.status_rejected_stale, a.status_rejected_range, a.manifests_range_checked, a.key_rotations_forced,
             a.assess_skipped_stable, a.assess_critical, a.assess_unavailable, a.delegation_credentials_issued,
             a.delegation_credentials_verified, a.delegation_stale, a.delegation_expired, a.recovery_creds_verified,
-            a.recovery_cred_stale, a.recovery_cred_expired, a.commitments_verified, a.lost_outside_moved, a.sched_latency_below_cpu, a.generation_changes,
+            a.recovery_cred_stale, a.recovery_cred_expired, a.commitments_verified, a.lost_outside_moved, a.sched_latency_below_cpu, a.generation_changes, a.unauthorized_reassigned,
             static_cast<int64_t>(std::llround(a.modeled_cpu_ms * 1000.0)),
             static_cast<int64_t>(std::llround(a.measured_cpu_ms * 1000.0))};
 }

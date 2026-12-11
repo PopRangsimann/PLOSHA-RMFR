@@ -149,6 +149,7 @@ struct RunAudit {
     int64_t gen_violations = 0;        // checkpoint registered under a stale generation
     int64_t sum_checks_complete = 0;   // E_sum checks under full expected coverage
     int64_t unauthorized_unexplained = 0;
+    int64_t unauthorized_reassigned = 0;  // rejected at a live node after its slot was reassigned (stale route)
     int64_t lost_not_resent = 0;
     int64_t status_accepted = 0, status_rejected_epoch = 0, status_rejected_replay = 0,
             status_rejected_stale = 0, status_rejected_range = 0;

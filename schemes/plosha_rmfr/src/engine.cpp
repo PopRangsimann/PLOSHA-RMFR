@@ -1027,6 +1027,7 @@ struct Simulation::Impl {
                 bool lost_state = false;  // j crashed (enclave state lost) during this epoch
                 for (const auto& f : de.fails) lost_state |= f.node == j;
                 if (!de.writer_changed[r.k] && !lost_state) audit.unauthorized_unexplained++;
+                if (de.writer_changed[r.k] && !lost_state) audit.unauthorized_reassigned++;
                 return {};
             }
             LocalDE& L = localDE(j, de);
