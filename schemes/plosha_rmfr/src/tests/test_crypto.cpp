@@ -2,6 +2,7 @@
 // randomness, homomorphic aggregation, AES-256-GCM with AAD, nonce layout,
 // HMAC-SHA256 (RFC 4231 vector), ECDSA signatures.
 
+#include "../config.hpp"
 #include "../crypto.hpp"
 #include "assert.hpp"
 
@@ -60,6 +61,19 @@ int main() {
         }
         ASSERT_EQ(kp.decrypt(acc.get()), sum, "Dec(prod of 500 ciphertexts) = sum of readings");
         ASSERT_EQ(kp.decrypt(ops.identity().get()), static_cast<uint64_t>(0), "identity decrypts to 0");
+    }
+
+    TEST_SECTION("Plaintext range |E| d_max < n_P (tex 686-696, 2625-2634)");
+    {
+        ASSERT(kp.pub().sumFits(1000000, D_MAX), "[RANGE] 10^6 reports of d_max fit a 2048-bit n_P");
+        PaillierKeyPair small(96, 16, 4);
+        ASSERT(small.pub().sumFits(1ULL << 40, 1ULL << 40), "[RANGE] 2^80 < n_P (96-bit key) is admitted");
+        ASSERT(!small.pub().sumFits(1ULL << 63, 1ULL << 63), "[RANGE] 2^126 >= n_P (96-bit key) is refused");
+        const Bytes b = {1, 2, 3, 4, 5};
+        ASSERT_EQ(getU32(b, 1), 0x05040302u, "[RANGE] getU32 reads little-endian");
+        bool threw = false;
+        try { getU32(b, 2); } catch (const std::out_of_range&) { threw = true; }
+        ASSERT(threw, "[RANGE] getU32 past the end throws");
     }
 
     TEST_SECTION("AES-256-GCM with AAD and nonce = prefix(32) || counter(64)");

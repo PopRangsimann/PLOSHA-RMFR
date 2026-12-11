@@ -85,7 +85,7 @@ int main(int argc, char* argv[]) {
         if (cal.load_threads != load_threads)
             std::cerr << "[PLOSHA] warning: calibration was taken with " << cal.load_threads
                       << " concurrent thread(s), this run uses --threads " << load_threads
-                      << "; the cost-model check may fail under different load\n";
+                      << "; fine if other processes make up the difference, otherwise the cost-model check may fail\n";
         const PartitionCosts& costs = cal.costs;
         std::cout << "[PLOSHA] calibration beta_p=" << costs.beta_p << " beta_c=" << costs.beta_c
                   << " beta_s=" << costs.beta_s << " beta_rec=" << costs.beta_rec << " ms\n";

@@ -1,5 +1,7 @@
-// Copied unchanged from schemes/fed_dqn/src/dqn_network.hpp (Ref. [22] FedDQN
-// baseline) so the Exp2 FedDQN scheduler runs inside the common engine.
+// Copied from schemes/fed_dqn/src/dqn_network.hpp (Ref. [22] FedDQN baseline)
+// so the Exp2 FedDQN scheduler runs inside the common engine. Only change:
+// multiply-adds are counted (plosha::countFlops) so inference and training
+// are charged to the calibrated cost model (tex 4095-4098).
 #ifndef DQN_NETWORK_HPP
 #define DQN_NETWORK_HPP
 
@@ -9,6 +11,7 @@
 #include <algorithm>
 #include <cassert>
 #include <numeric>
+#include "crypto.hpp"
 
 // ============================================================================
 // Real Multi-Layer Perceptron (MLP) for Deep Q-Network
@@ -53,6 +56,7 @@ struct DenseLayer {
     // Forward pass: output = W * input + b
     std::vector<double> forward(const std::vector<double>& input, bool apply_relu) {
         assert((int)input.size() == input_dim);
+        plosha::countFlops(static_cast<uint64_t>(input_dim) * output_dim);
         last_input = input;
         last_pre_activation.resize(output_dim);
         last_output.resize(output_dim);
@@ -74,6 +78,7 @@ struct DenseLayer {
     std::vector<double> backward(const std::vector<double>& d_output,
                                   double learning_rate, bool had_relu) {
         assert((int)d_output.size() == output_dim);
+        plosha::countFlops(2ULL * static_cast<uint64_t>(input_dim) * output_dim);  // input gradient + SGD update
 
         // Apply ReLU derivative if this layer used ReLU
         std::vector<double> d_pre_act(output_dim);

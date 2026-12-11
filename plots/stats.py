@@ -24,8 +24,8 @@ from scipy import stats
 
 EXP = {
     1: ("exp1_ablation", "full_plosha", ["aggregation_latency_ms", "cpu_ms", "checkpoint_bytes", "g_reuse", "n_rec"]),
-    2: ("exp2_scheduling", "plosha", ["workload_imbalance", "scheduling_latency_ms", "queue_occupancy",
-                                      "migrations", "deadline_miss_ratio"]),
+    2: ("exp2_scheduling", "plosha", ["workload_imbalance", "scheduling_latency_ms", "scheduler_cpu_ms",
+                                      "training_cpu_ms", "queue_occupancy", "migrations", "deadline_miss_ratio"]),
     3: ("exp3_recovery", "full_rmfr", ["recovery_latency_ms", "detection_latency_ms", "reconstruction_latency_ms",
                                        "n_rec", "v_rec", "recovery_deadline_miss"]),
     4: ("exp4_granularity", "adaptive", ["j_obs", "c_cp", "c_rec", "m_selected"]),
@@ -177,6 +177,54 @@ def analyse(e, results, out, seed):
         print(f"[stats] wrote {os.path.join(out, name)} ({len(data_rows)} rows)")
 
 
+def exp5_tradeoff(results, out):
+    """Checkpointing trade-off (tex 4362-4365): additional failure-free
+    checkpoint traffic of DMC (full_rmfr - rmfr_nodmc, total bytes, scenario A
+    at the scenario-B population) against the reconstruction traffic DMC
+    avoids under failures (rmfr_nodmc - full_rmfr, B_rec, scenario B), as
+    paired per-run differences with 95% CIs."""
+    path = os.path.join(results, "exp5_communication", "epoch_records.csv")
+    data, _ = run_means(path, ["b_total", "b_rec"])
+    lab = {key: dict(key) for key in data}
+
+    def find(**want):
+        hits = [k for k, d in lab.items() if all(d.get(c) == v for c, v in want.items())]
+        if len(hits) != 1:
+            raise SystemExit(f"[stats] ERROR: exp5 trade-off needs exactly one point {want}, found {len(hits)}")
+        return data[hits[0]]
+
+    def paired(a, b, m):
+        if sorted(a) != sorted(b):
+            raise SystemExit("[stats] ERROR: exp5 trade-off run sets differ")
+        d = [a[r][m] - b[r][m] for r in sorted(a)]
+        if len(d) < 2:
+            raise SystemExit("[stats] ERROR: exp5 trade-off needs >= 2 runs")
+        return ci95(d)
+
+    rows = []
+    b_points = sorted({(d["sensors"], d["failure_ratio"]) for d in lab.values() if d.get("scenario") == "B"},
+                      key=lambda x: float(x[1]))
+    if not b_points:
+        raise SystemExit("[stats] ERROR: exp5 has no scenario B points")
+    for sensors, ratio in b_points:
+        extra, extra_h = paired(find(scenario="A", variant="full_rmfr", sensors=sensors),
+                                find(scenario="A", variant="rmfr_nodmc", sensors=sensors), "b_total")
+        avoided, avoided_h = paired(find(scenario="B", variant="rmfr_nodmc", failure_ratio=ratio),
+                                    find(scenario="B", variant="full_rmfr", failure_ratio=ratio), "b_rec")
+        rows.append({"sensors": sensors, "failure_ratio": ratio,
+                     "extra_checkpoint_bytes": extra, "extra_ci95": extra_h,
+                     "avoided_reconstruction_bytes": avoided, "avoided_ci95": avoided_h,
+                     "net_bytes_avoided": avoided - extra})
+    os.makedirs(out, exist_ok=True)
+    name = os.path.join(out, "exp5_tradeoff.csv")
+    with open(name, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
+    print(f"[stats] wrote {name} ({len(rows)} rows)")
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", default="schemes/plosha_rmfr")
@@ -186,6 +234,8 @@ def main():
     a = ap.parse_args()
     for e in a.exp:
         analyse(e, a.results, a.out, a.seed)
+        if e == 5:
+            exp5_tradeoff(a.results, a.out)
     return 0
 
 

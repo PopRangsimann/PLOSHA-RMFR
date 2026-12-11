@@ -221,5 +221,44 @@ int main() {
         ASSERT_NEAR(p.kappa1 + p.kappa2 + p.kappa3, 1.0, E, "kappa sum to 1");
         ASSERT(p.lower[0] > 0 && p.delta_tau > 0, "lower tau_v > 0, delta > 0");
     }
+    TEST_SECTION("Status reports, assessment scope, key use, commit (tex 622-623, 831-866, 1029-1046, 4431-4433)");
+    {
+        StatusReport sr;
+        sr.i = 3; sr.e = 7; sr.q = 0x0102030405060708ULL; sr.t = 1.5; sr.W = 0.25; sr.Q = 0.5;
+        const auto m = statusMessage(sr);
+        ASSERT(m.size() == 4 + 4 + 4 + 8 + 8 + 8 + 8 && m[0] == 'S' && m[1] == 'T' && m[2] == 'A' && m[3] == 'T',
+               "[SR] message is STAT, i, e, q, t, W, Q in order (no L: the KRM measures it)");
+        ASSERT(m[7] == 3 && m[11] == 7 && m[12] == 0x01 && m[19] == 0x08, "[SR] fields are big-endian in order i, e, q");
+        StatusReport sr2 = sr; sr2.W = 0.26;
+        ASSERT(statusMessage(sr2) != m, "[SR] W is covered by the signed message");
+        const double now = 3.0, fw = 10.0;
+        ASSERT(validStatus(sr, 7, 5, now, fw) == StatusCheck::Ok, "[SR] current epoch, new q, fresh, in range: accepted");
+        ASSERT(validStatus(sr, 6, 5, now, fw) == StatusCheck::WrongEpoch, "[SR] e != e_cur rejected");
+        StatusReport rp = sr; rp.q = 5;
+        ASSERT(validStatus(rp, 7, 5, now, fw) == StatusCheck::Replayed, "[SR] q = q_last rejected as replay");
+        rp.q = 4;
+        ASSERT(validStatus(rp, 7, 5, now, fw) == StatusCheck::Replayed, "[SR] q < q_last rejected as replay");
+        ASSERT(validStatus(sr, 7, 5, sr.t + fw + 0.1, fw) == StatusCheck::Stale, "[SR] older than the freshness window rejected");
+        ASSERT(validStatus(sr, 7, 5, sr.t - 0.1, fw) == StatusCheck::Stale, "[SR] timestamp in the future rejected");
+        StatusReport rg = sr; rg.Q = 1.01;
+        ASSERT(validStatus(rg, 7, 5, now, fw) == StatusCheck::OutOfRange, "[SR] Q > 1 rejected (RangeValid)");
+        rg = sr; rg.W = -0.01;
+        ASSERT(validStatus(rg, 7, 5, now, fw) == StatusCheck::OutOfRange, "[SR] W < 0 rejected (RangeValid)");
+
+        ASSERT(!needsAssessment(NodeStatus::Stable), "[ASSESS] stable nodes are not assessed");
+        ASSERT(needsAssessment(NodeStatus::Critical) && needsAssessment(NodeStatus::Unavailable),
+               "[ASSESS] critical and unavailable nodes are assessed");
+
+        ASSERT(keyUsePolicy(0, AEAD_KEY_USE_LIMIT) == KeyUse::Ok, "[KEYUSE] fresh key usable");
+        ASSERT(keyUsePolicy(AEAD_KEY_USE_LIMIT / 2 - 1, AEAD_KEY_USE_LIMIT) == KeyUse::Ok, "[KEYUSE] below half the limit usable");
+        ASSERT(keyUsePolicy(AEAD_KEY_USE_LIMIT / 2, AEAD_KEY_USE_LIMIT) == KeyUse::Rotate, "[KEYUSE] rotated at half the limit");
+        ASSERT(keyUsePolicy(AEAD_KEY_USE_LIMIT, AEAD_KEY_USE_LIMIT) == KeyUse::Refuse, "[KEYUSE] refused at the limit");
+        ASSERT(AEAD_KEY_USE_LIMIT <= (1ULL << 32), "[KEYUSE] limit within the AES-GCM 2^32 random-nonce bound");
+
+        ASSERT(committedBy(29.0, 30.0) && committedBy(30.0, 30.0), "[COMMIT] frozen at or before the deadline commits");
+        ASSERT(!committedBy(30.5, 30.0), "[COMMIT] frozen 0.5 s after the deadline does not commit");
+        ASSERT(!committedBy(-1.0, 30.0), "[COMMIT] never frozen does not commit");
+    }
+
     TEST_RESULT();
 }

@@ -99,17 +99,17 @@ rise slightly; EQ-4403 (deadline grace) and EQ-1030 (assessment scope) can also 
 | EQ-2802 | 2802 | Recipient checks credential expiry | Expiry never checked; the KRM deadline gate stops late operations instead. |
 | EQ-2083 | 2083 | Commitment T includes Owner, h, R_final, V_rec, Mode, Rel, RecStatus | Signed commitment carries (i, e, g, C_final, \|R_final\|) only. |
 | EQ-2094 | 2094 | Cloud verifies signature, generation, uniqueness | Signed and counted, cloud check not modeled. |
-| EQ-4403 | 4403 | Commit = finalized before the deadline | Accepts up to 1.0 s after the deadline and needs ≥ 1 included report. |
+| EQ-4403 | 4436 | Commit = finalized before the deadline | Accepts up to 1.0 s after the deadline and needs ≥ 1 included report. |
 | ADD-1 | 1891-1901 | Ownership changes only by failover | Code also moves a domain back to its home node at the next epoch (generation +1, new key). |
 
 ### Differences in what the experiments report
 
 | Row | Tex | What the tex says | What the code does |
 |---|---|---|---|
-| EXP2-TRAIN | 4062-4065 | Inference cost is part of scheduling overhead; baseline training cost reported separately | Both are measured but not written to any output; baselines' decision CPU is not charged to the clock. |
+| EXP2-TRAIN | 4095-4098 | Inference cost is part of scheduling overhead; baseline training cost reported separately | Both are measured but not written to any output; baselines' decision CPU is not charged to the clock. |
 | EQ-3744 | 3744 | B_del is recovery traffic (tab:commcost) | Delegation traffic is counted in B_coord, so Exp5's B_rec excludes it. |
-| EXP5-TRADE | 4330-4333 | Compare extra checkpoint traffic with reconstruction traffic avoided | Inputs measured, comparison not computed. |
-| FIG-5 | 4347-4350 | Panel (d): storage and registration overhead | Registration latency measured, not plotted. |
+| EXP5-TRADE | 4363-4366 | Compare extra checkpoint traffic with reconstruction traffic avoided | Inputs measured, comparison not computed. |
+| FIG-5 | 4380-4383 | Panel (d): storage and registration overhead | Registration latency measured, not plotted. |
 
 ### Named in the tex but kept as separate fields (IMPLICIT)
 

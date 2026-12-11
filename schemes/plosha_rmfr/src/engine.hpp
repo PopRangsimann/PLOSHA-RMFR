@@ -18,6 +18,7 @@
 #include <queue>
 #include <random>
 #include <string>
+#include <set>
 #include <vector>
 
 namespace plosha {
@@ -33,7 +34,7 @@ private:
     std::vector<uint32_t> values_;
 };
 
-// Calibration fixed before test evaluation (tex 3889-3893): per-primitive
+// Calibration fixed before test evaluation (tex 3922-3926): per-primitive
 // CPU costs and the Phase III coefficients derived from them on a separate
 // development trace. Written once per platform and reused by every
 // experiment, so all runs of all experiments share the same cost model.
@@ -61,6 +62,68 @@ struct SharedContext {
 };
 
 // Diagnostic counters a run exposes for verification tests.
+// Signed protocol messages. Each serializer writes every field of the tex
+// tuple; tests check that changing any field changes the signed bytes.
+// DSP_i(t) = (i, e, g, h, m*, {Ref(CP)}, Pred_l, t_exp^del) (tex 1765-1772).
+struct DspFields {
+    uint32_t i = 0, e = 0, g = 0, m = 0;
+    Bytes h;
+    std::vector<uint32_t> versions;  // Ref(CP_k) as the registered version of each slot
+    double cap = 0, fe = 0, risk = 0;  // Pred_l(t) of the recipient
+    double t_exp = 0;
+};
+Bytes dspMessage(const DspFields& f);
+// Delegation credential binding domain, recipient, epoch, generation, key
+// version, slots and expiry (tex 1776-1781).
+struct DelegationFields {
+    uint32_t i = 0, cand = 0, e = 0, g = 0, kv = 0;
+    std::vector<uint32_t> slots;
+    double t_exp = 0;
+};
+Bytes delegationCredential(const DelegationFields& f);
+// FSM_i(t) = (i, e, g, M, {Ref(CP)}) (tex 1903-1912); Ref(CP) = (k, version, H(CP)).
+struct CheckpointRef {
+    uint32_t k = 0, version = 0;
+    Bytes digest;
+};
+struct FsmFields {
+    uint32_t i = 0, e = 0, g = 0;
+    Bytes h;  // manifest digest (M)
+    std::vector<CheckpointRef> refs;
+};
+Bytes fsmMessage(const FsmFields& f);
+constexpr size_t kFsmDomainOff = 3, kFsmEpochOff = 7, kFsmGenOff = 11;  // "FSM" i e g ...
+// The replacement accepts an FSM only if the KRM signed it for this
+// domain-epoch and the current generation.
+bool checkFsm(const Bytes& fsm, const Bytes& sig, EVP_PKEY* krm_pub, uint32_t i, uint32_t e, uint32_t g_cur);
+// T_i(t) = (i, e, g, Owner, h, C_final, R_final, V_rec, Mode, Rel(t+1),
+// RecStatus) (tex 2081-2090); R_final is committed by its size and digest.
+struct CommitFields {
+    uint32_t i = 0, e = 0, g = 0, owner = 0;
+    Bytes h, C, r_digest;
+    uint64_t n_r = 0;
+    double v_rec = 0, rel = 0;
+    uint32_t mode = 0;
+    bool complete = false;
+};
+Bytes commitmentMessage(const CommitFields& f);
+
+// Recipient-side credential check: Valid_rec (tex 2802-2812) and the
+// delegation credential (tex 1776-1781). KRM signature, recipient binding,
+// current ownership generation, not expired; t_exp is the credential's last
+// 8 bytes (microseconds).
+enum class CredCheck { Ok, BadSignature, WrongRecipient, StaleGeneration, Expired };
+CredCheck checkCredential(const Bytes& msg, const Bytes& sig, EVP_PKEY* krm_pub, size_t recipient_off,
+                          size_t gen_off, uint32_t recipient, uint32_t g_cur, double now);
+constexpr size_t kDelRecipientOff = 7, kDelGenOff = 15;   // "DEL" i cand e g kv slots t_exp
+constexpr size_t kRecRecipientOff = 11, kRecGenOff = 19;  // len "REC" i cand e g kv slots t_exp
+// Cloud acceptance of a commitment (tex 2097-2099): KRM signature, the
+// finalized generation, and epoch-level uniqueness of (i, e).
+enum class CommitCheck { Ok, BadSignature, StaleGeneration, Duplicate };
+constexpr size_t kCmtDomainOff = 3, kCmtEpochOff = 7, kCmtGenOff = 11;  // "CMT" i e g ...
+CommitCheck checkCommitment(const Bytes& cm, const Bytes& sig, EVP_PKEY* krm_pub, uint32_t g_final,
+                            std::set<std::pair<uint32_t, uint32_t>>& accepted);
+
 struct RunAudit {
     int64_t reports_expected = 0;
     int64_t reports_admitted = 0;
@@ -87,6 +150,16 @@ struct RunAudit {
     int64_t sum_checks_complete = 0;   // E_sum checks under full expected coverage
     int64_t unauthorized_unexplained = 0;
     int64_t lost_not_resent = 0;
+    int64_t status_accepted = 0, status_rejected_epoch = 0, status_rejected_replay = 0,
+            status_rejected_stale = 0, status_rejected_range = 0;
+    int64_t manifests_range_checked = 0;
+    int64_t key_rotations_forced = 0;
+    int64_t assess_skipped_stable = 0, assess_critical = 0, assess_unavailable = 0;
+    int64_t delegation_credentials_issued = 0, delegation_credentials_verified = 0, delegation_stale = 0,
+            delegation_expired = 0;
+    int64_t recovery_creds_verified = 0, recovery_cred_stale = 0, recovery_cred_expired = 0;
+    int64_t commitments_verified = 0;
+    int64_t sched_latency_below_cpu = 0;  // decision finished sooner than its own CPU time
     int64_t lost_outside_moved = 0;  // lost at the failed writer, slot not transferred, resent via U_due
     int64_t replica_reincluded = 0;
     int64_t backup_failovers = 0;      // Ref. [37]/[38]: failovers to the designated replica/standby    // Ref. [37]: reports re-included from the replica       // lost at a crashed writer, slot restored, never resent  // rejected at a slot whose writer never changed

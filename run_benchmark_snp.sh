@@ -154,7 +154,9 @@ done
 # run_benchmark.sh): measured here, on this machine (the SNP guest under
 # MODE=snp, the native twin under MODE=native), never copied from another
 # one. Every experiment gets --calibration and stores a byte copy of it in its
-# signed results manifest.
+# signed results manifest. --calibrate measures with all logical cores busy
+# (its default --threads), the same total load as the experiment processes
+# below, whose --threads add up to nproc.
 CALIBRATION="$OUT/calibration_$MODE.txt"
 "${RUN_AS[@]}" rm -f "$CALIBRATION"
 echo "  calibrating on $(hostname) -> $CALIBRATION"
