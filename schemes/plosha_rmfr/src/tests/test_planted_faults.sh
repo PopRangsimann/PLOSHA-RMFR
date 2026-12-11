@@ -68,7 +68,8 @@ MUTATIONS=(
 "cloud accepts duplicate commitments|engine.cpp|s/\.second\) return CommitCheck::Duplicate;/.second \&\& false) return CommitCheck::Duplicate;/|test_engine|second commitment for the same domain-epoch refused"
 "delegation traffic counted as coordination|engine.cpp|s/static constexpr const char\* kDelegationParent = \"b_rec\";/static constexpr const char* kDelegationParent = \"b_coord\";/|test_engine|delegation traffic is part of B_rec"
 "baseline inference not charged to the clock|engine.cpp|s/return \{ms, \[this, dp, cand, t_enq, ms\]\(\) \{/return {0.0, [this, dp, cand, t_enq, ms]() {/|test_paper_trace|every decision's CPU time is charged to the simulated clock"
-"Ref22 training cost dropped|engine.cpp|s/A\(de\.e\)\.add\(\"training_cpu_ms\", train_ms\);//; s/A\(e\)\.add\(\"training_cpu_ms\", t\.ms\(\)\);/(void)t;/|test_paper_trace|Ref22 reports its training CPU"
+"operation count underflow not refused|crypto.cpp|s/throw std::logic_error\(\"operation count difference would be negative\"\);/(void)0;/|test_crypto|negative operation count difference refused"
+"Ref22 training cost dropped|engine.cpp|s/A\(de\.e\)\.add\(\"training_cpu_ms\", modelMs\(train_ops\)\);//; s/A\(e\)\.add\(\"training_cpu_ms\", t\.ms\(\)\);/(void)t;/|test_paper_trace|Ref22 reports its training CPU"
 
 )
 

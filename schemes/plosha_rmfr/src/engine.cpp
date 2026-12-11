@@ -96,7 +96,13 @@ struct CpuTimer {
         if (!t_model) throw std::logic_error("CpuTimer used outside a ModelScope");
         return t_model->ms(threadOps() - o0);
     }
+    OpCounts ops() const { return threadOps() - o0; }
 };
+// Modelled CPU time of an operation count (same model as CpuTimer).
+double modelMs(const OpCounts& d) {
+    if (!t_model) throw std::logic_error("modelMs used outside a ModelScope");
+    return t_model->ms(d);
+}
 // Measured thread CPU (reported overhead metrics only; never drives the clock).
 struct MeasuredTimer {
     double t0 = threadCpuMs();
@@ -215,7 +221,7 @@ struct DE {           // domain-epoch (i, e)
     bool finalized = false, finalize_queued = false;
     double t_freeze = -1;                       // time I_rec was frozen for finalization
     RecoveryMode mode = RecoveryMode::Normal;   // last executed recovery mode
-    double train_ms_pending = 0;                // Ref22 training inside the current decision
+    OpCounts train_ops_pending;                 // Ref22 training operations inside the current decision
     double plan_cap = 0, plan_risk = 0, plan_a = 0, plan_b = 0, plan_cpu_ms = 0;
     double c_cp = 0.0;            // measured checkpoint cost (ms)
     double rec_cost_sum = 0.0;    // sum over admissions of measured per-report cost (ms)
@@ -1408,8 +1414,10 @@ struct Simulation::Impl {
                 // charged to the KRM; training is reported separately.
                 CpuTimer mt;
                 const int cand = baselineDecide(de);
-                const double ms = mt.ms() - de.train_ms_pending;
-                de.train_ms_pending = 0;
+                // Exclude training by operation counts, so the inference
+                // charge can never be negative.
+                const double ms = modelMs(mt.ops() - de.train_ops_pending);
+                de.train_ops_pending = OpCounts{};
                 A(de.e).sample("scheduler_cpu_ms", ms);
                 return {ms, [this, dp, cand, t_enq, ms]() {
                     const double lat_ms = (now - t_enq) * 1000.0;
@@ -1615,9 +1623,9 @@ struct Simulation::Impl {
             }
             dqn_pending.erase(it);
         }
-        const double train_ms = train.ms();
-        A(de.e).add("training_cpu_ms", train_ms);
-        de.train_ms_pending += train_ms;
+        const OpCounts train_ops = train.ops();
+        A(de.e).add("training_cpu_ms", modelMs(train_ops));
+        de.train_ops_pending += train_ops;
         std::sort(cand.begin(), cand.end(), [&](int a, int b) {
             return views[a].cur.W != views[b].cur.W ? views[a].cur.W < views[b].cur.W : a < b;
         });

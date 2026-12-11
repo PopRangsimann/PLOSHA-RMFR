@@ -134,6 +134,22 @@ int main() {
         ASSERT(d.calls[kOpSign] == 1 && d.calls[kOpVerify] == 1 && d.bytes[kOpSign] == msg.size(),
                "sign/verify counted once each, with message bytes");
         ASSERT_EQ(d.totalCalls(), static_cast<uint64_t>(2), "nothing else counted");
+        // A part of a measurement (Ref22 training inside a decision) is
+        // removed by operation counts, never by subtracting milliseconds,
+        // so a charge can not go negative; a larger subtrahend is an error.
+        OpCounts part = d;
+        part.calls[kOpVerify] = 0;
+        part.bytes[kOpVerify] = 0;
+        const OpCounts rest = d - part;
+        ASSERT(rest.calls[kOpVerify] == 1 && rest.calls[kOpSign] == 0, "[OPS] part removed by operation counts");
+        OpCounts sum = part;
+        sum += rest;
+        ASSERT(sum.calls[kOpSign] == d.calls[kOpSign] && sum.calls[kOpVerify] == d.calls[kOpVerify] &&
+                   sum.bytes[kOpSign] == d.bytes[kOpSign],
+               "[OPS] part + rest = whole");
+        bool threw = false;
+        try { (void)(part - d); } catch (const std::logic_error&) { threw = true; }
+        ASSERT(threw, "[OPS] negative operation count difference refused");
         Bytes cert = attestationKey().sign(k.publicKeyDER());
         ASSERT(verifySignature(attestationKey().pkey(), k.publicKeyDER(), cert), "node key certified by attestation key");
         ASSERT(!attestationKeyDER().empty(), "attestation key DER exported for TEE binding");

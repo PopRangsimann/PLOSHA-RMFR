@@ -47,7 +47,8 @@ void countFlops(uint64_t n);
 struct OpCounts {
     uint64_t calls[kOpCount] = {};
     uint64_t bytes[kOpCount] = {};
-    OpCounts operator-(const OpCounts& o) const;
+    OpCounts operator-(const OpCounts& o) const;  // throws if o exceeds *this in any counter
+    OpCounts& operator+=(const OpCounts& o);
     uint64_t totalCalls() const;
 };
 // Counters of the calling thread (monotone).

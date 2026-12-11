@@ -44,10 +44,19 @@ void countFlops(uint64_t n) { g_ops.calls[kOpFlop] += n; }
 OpCounts OpCounts::operator-(const OpCounts& o) const {
     OpCounts d;
     for (int i = 0; i < kOpCount; ++i) {
+        if (o.calls[i] > calls[i] || o.bytes[i] > bytes[i])
+            throw std::logic_error("operation count difference would be negative");
         d.calls[i] = calls[i] - o.calls[i];
         d.bytes[i] = bytes[i] - o.bytes[i];
     }
     return d;
+}
+OpCounts& OpCounts::operator+=(const OpCounts& o) {
+    for (int i = 0; i < kOpCount; ++i) {
+        calls[i] += o.calls[i];
+        bytes[i] += o.bytes[i];
+    }
+    return *this;
 }
 uint64_t OpCounts::totalCalls() const {
     uint64_t s = 0;
