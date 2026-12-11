@@ -61,6 +61,10 @@ Every cryptographic operation runs for real, but the simulated clock is charged 
 
 The file also holds the Phase III coefficients beta_p, beta_c, beta_s and beta_rec, derived from the cost model on a development trace (tex 3874-3878). Without `--calibration` the program measures one at startup and records that in run_metadata.txt. Each run hard-checks that the modeled CPU is between 0.5x and 1.25x of the CPU it actually spent, so a calibration from another machine is refused.
 
+Thread CPU time grows when cores are shared (SMT siblings, caches, turbo limits), so calibrate under the same load you run at: `--calibrate` measures with `--threads` concurrent threads (default: all logical cores, the same default as the experiments) and records it as `load_threads`. Run one `plosha_rmfr` process at a time with the same `--threads`; several concurrent processes, or a different thread count, can push the ratio below 0.5 and the run stops. The program warns at startup when `--threads` differs from the calibration's `load_threads`.
+
+The unit tests (`tests/test_engine`) run their scenarios on a fixed reference calibration (`tests/reference_calibration.txt`), so their outcome does not depend on the test machine's speed; only the calibration and cost-model-ratio sections use a calibration measured on the machine.
+
 Every run is checked inside the binary (E_sum = 0, coverage invariants, activation bound, thresholds in T, failure schedule applied); a violation aborts the experiment. Tests: `cd src/tests && bash run_tests.sh --no-sgx`.
 
 ### External baselines (Exp2, Exp3, Exp5, Exp6)

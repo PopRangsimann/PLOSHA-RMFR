@@ -41,9 +41,13 @@ struct Calibration {
     CostModel model;
     PartitionCosts costs{};
     int paillier_bits = 0;
+    // Number of threads measuring concurrently during calibration. Thread CPU
+    // time grows under contention (shared cores, SMT, caches, turbo), so the
+    // calibration is taken at the concurrency the experiments will run at.
+    int load_threads = 1;
     std::string created_utc, host;
 };
-Calibration calibrate(const PaillierKeyPair& kp);
+Calibration calibrate(const PaillierKeyPair& kp, int load_threads = 1);
 void writeCalibration(const Calibration& c, const std::string& path);
 Calibration readCalibration(const std::string& path);  // throws if invalid
 // beta_p, beta_c, beta_s, beta_rec from the cost model (development trace).
@@ -83,6 +87,7 @@ struct RunAudit {
     int64_t sum_checks_complete = 0;   // E_sum checks under full expected coverage
     int64_t unauthorized_unexplained = 0;
     int64_t lost_not_resent = 0;
+    int64_t lost_outside_moved = 0;  // lost at the failed writer, slot not transferred, resent via U_due
     int64_t replica_reincluded = 0;
     int64_t backup_failovers = 0;      // Ref. [37]/[38]: failovers to the designated replica/standby    // Ref. [37]: reports re-included from the replica       // lost at a crashed writer, slot restored, never resent  // rejected at a slot whose writer never changed
     // Outcome of every outage of a domain-epoch owner (sum = owner_crashes).

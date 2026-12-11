@@ -18,6 +18,7 @@
 #include "dqn_network.hpp"
 
 #include <algorithm>
+#include <thread>
 #include <cmath>
 #include <ctime>
 #include <unistd.h>
@@ -1954,21 +1955,28 @@ struct Simulation::Impl {
                         if (de.finalized) return;
                         routeUpdate(de, slots, cand, "b_rec");
                         // Sensors apply the new route and retransmit their
-                        // missing envelopes together (tex 1944-1946): every
-                        // report generated before the update reaches them,
-                        // including ones sent to the failed writer while the
-                        // old route was still in force.
+                        // missing envelopes together (tex 1944-1946). The
+                        // retransmission set is U_due = E_due \ R over the
+                        // whole domain-epoch (tex 1540-1548), not only the
+                        // transferred slots: a report sent to the failed
+                        // writer on a stale route (e.g. a slot delegated
+                        // away just before the crash) is missing too. Every
+                        // report generated before the update reaches the
+                        // sensors counts as due; acknowledged envelopes are
+                        // not resent (requestRetransmission).
                         std::vector<uint32_t> miss;
                         const double arrival = now + NET_KRM_S;
                         const bool replica = cfg.recovery == Recovery::Ref37 && cand == de.backup;
-                        for (int k : slots)
+                        const std::set<int> moved(slots.begin(), slots.end());
+                        for (int k = 0; k < de.m; ++k)
                             for (uint32_t idx : de.E[k]) {
                                 if (de.reg_flag[idx] || de.rep[idx].t_gen > arrival) continue;
-                                if (replica && de.rep_held[idx]) {
+                                if (replica && moved.count(k) && de.rep_held[idx]) {
                                     de.resent[idx] = 1;          // re-included from the replica copy
                                     admit(de, idx, cand, now);   // local, no sensor traffic
                                     audit.replica_reincluded++;
                                 } else {
+                                    if (!moved.count(k) && de.lost_at[idx] >= 0) audit.lost_outside_moved++;
                                     miss.push_back(idx);
                                 }
                             }
@@ -2390,11 +2398,41 @@ std::string hostName() {
 }
 }  // namespace
 
-Calibration calibrate(const PaillierKeyPair& kp) {
+Calibration calibrate(const PaillierKeyPair& kp, int load_threads) {
+    if (load_threads < 1) throw std::invalid_argument("calibration needs at least one thread");
+    // Every thread measures the primitives at the same time; each cost is the
+    // median over threads, so the model reflects CPU cost under the load
+    // the experiments run at (one process, load_threads worker threads).
+    std::vector<Calibration> per(static_cast<size_t>(load_threads));
+    std::vector<std::string> errs(per.size());
+    std::vector<std::thread> pool;
+    for (size_t t = 0; t < per.size(); ++t)
+        pool.emplace_back([&, t]() {
+            try {
+                per[t].model = measureCostModel(kp);
+            } catch (const std::exception& ex) {
+                errs[t] = ex.what();
+            }
+        });
+    for (auto& th : pool) th.join();
+    for (const auto& e : errs)
+        if (!e.empty()) throw std::runtime_error("calibration thread failed: " + e);
+    auto med = [&](auto get) {
+        std::vector<double> v;
+        for (const auto& c : per) v.push_back(get(c));
+        std::sort(v.begin(), v.end());
+        const size_t n = v.size();
+        return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+    };
     Calibration c;
-    c.model = measureCostModel(kp);
-    c.costs = calibrateCosts(kp, c.model);
+    for (int i = 0; i < kOpCount; ++i) {
+        c.model.call_ms[i] = med([i](const Calibration& x) { return x.model.call_ms[i]; });
+        c.model.byte_ms[i] = med([i](const Calibration& x) { return x.model.byte_ms[i]; });
+    }
+    if (!c.model.valid()) throw std::runtime_error("calibration produced an invalid cost model");
+    c.costs = calibrateCosts(kp, c.model);  // deterministic function of the model
     c.paillier_bits = kp.pub().bits();
+    c.load_threads = load_threads;
     c.created_utc = utcNow();
     c.host = hostName();
     return c;
@@ -2409,6 +2447,7 @@ void writeCalibration(const Calibration& c, const std::string& path) {
     f << "created_utc " << c.created_utc << "\n";
     f << "host " << c.host << "\n";
     f << "paillier_bits " << c.paillier_bits << "\n";
+    f << "load_threads " << c.load_threads << "\n";
     for (int i = 0; i < kOpCount; ++i) {
         f << "call_ms." << opName(i) << " " << c.model.call_ms[i] << "\n";
         f << "byte_ms." << opName(i) << " " << c.model.byte_ms[i] << "\n";
@@ -2449,6 +2488,11 @@ Calibration readCalibration(const std::string& path) {
     c.created_utc = need("created_utc");
     c.host = need("host");
     c.paillier_bits = static_cast<int>(num("paillier_bits"));
+    {
+        const double lt = num("load_threads");
+        if (!(lt >= 1 && lt == std::floor(lt) && lt <= 4096)) throw std::runtime_error("calibration: bad load_threads");
+        c.load_threads = static_cast<int>(lt);
+    }
     for (int i = 0; i < kOpCount; ++i) {
         c.model.call_ms[i] = num(std::string("call_ms.") + opName(i));
         c.model.byte_ms[i] = num(std::string("byte_ms.") + opName(i));

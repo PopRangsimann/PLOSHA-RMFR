@@ -45,6 +45,8 @@ MUTATIONS=(
 "Ref24 resends from a sensor buffer it does not have|engine.cpp|s/bool retransOn\(\) const \{ return cfg\.retransmission && cfg\.recovery != Recovery::Ref24; \}/bool retransOn() const { return cfg.retransmission; }/|test_engine|Ref24 loses the crashed edge's reports even with retransmission on"
 "Ref37 failover ignores the replica copies|engine.cpp|s/const bool replica = cfg\.recovery == Recovery::Ref37 && cand == de\.backup;/const bool replica = false;/|test_engine|Ref37 re-includes replicated reports without sensor traffic"
 "Ref38 standby not used on failover|engine.cpp|s/if \(mode == RecoveryMode::Failover && de\.backup >= 0 && de\.backup != own &&/if (mode == RecoveryMode::Failover \&\& de.backup < -1 \&\& de.backup != own \&\&/|test_engine|Ref38 fails over to the standby"
+"crash resend limited to the transferred slots|engine.cpp|s/const std::set<int> moved\(slots\.begin\(\), slots\.end\(\)\);\n(\s+)for \(int k = 0; k < de\.m; \+\+k\)/const std::set<int> moved(slots.begin(), slots.end());\n\$1for (int k : slots)/|test_engine|stale delegated route"
+"calibration reader accepts load_threads 0|engine.cpp|s/if \(!\(lt >= 1 && /if (!(lt >= 0 \&\& /|test_engine|load_threads = 0 is rejected"
 "Ref22 never federates|engine.cpp|s/if \(cfg\.scheduler == Scheduler::Ref22 && \+\+assess_rounds % DQN_FED_PERIOD == 0\) federatedAverage\(\);//|test_engine|Ref22 federated averaging traffic measured"
 
 )

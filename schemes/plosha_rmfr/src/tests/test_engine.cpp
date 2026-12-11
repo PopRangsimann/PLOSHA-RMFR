@@ -21,6 +21,7 @@ using namespace plosha;
 
 namespace {
 const char* kDataset = "../../../../dataset/plosha_dataset.csv";
+const char* kReferenceCalibration = "reference_calibration.txt";
 
 struct Result {
     std::vector<EpochMetrics> ep;
@@ -80,12 +81,20 @@ std::string label(const SweepPoint& p, const std::string& k) {
 int main() {
     PaillierKeyPair kp(2048, 256, 16);
     Dataset ds(kDataset);
-    // PLOSHA_TEST_CALIBRATION=<file> replays a calibration (to reproduce a
-    // failure); the calibration used is always saved for that purpose.
+    // Two calibrations. `cal` is measured on this machine: the calibration
+    // sections and the cost-model ratio check use it. Scenario sections use a
+    // fixed reference calibration (checked in), so their simulated timing and
+    // therefore their pass/fail outcome are the same on every machine; a
+    // machine whose primitives are slower must not turn a correct recovery
+    // into a capacity failure inside a unit test.
+    // PLOSHA_TEST_CALIBRATION=<file> replaces the reference (to replay a
+    // calibration from another machine).
+    const Calibration cal = calibrate(kp);
     const char* cal_env = std::getenv("PLOSHA_TEST_CALIBRATION");
-    const Calibration cal = cal_env ? readCalibration(cal_env) : calibrate(kp);
-    writeCalibration(cal, "/tmp/plosha_test_calibration_used.txt");
-    SharedContext ctx{kp, ds, cal};
+    const Calibration refcal = readCalibration(cal_env ? cal_env : kReferenceCalibration);
+    writeCalibration(refcal, "/tmp/plosha_test_calibration_used.txt");
+    SharedContext mctx{kp, ds, cal};
+    SharedContext ctx{kp, ds, refcal};
 
     TEST_SECTION("Calibration file round-trip and validation");
     {
@@ -118,6 +127,15 @@ int main() {
         ASSERT(refused("beta_rec", "0", false), "beta_rec = 0 is rejected");
         ASSERT(refused("call_ms.sign", "", true), "missing entry is rejected");
         ASSERT(refused("paillier_bits", "1024", false), "calibration for another key size is rejected");
+        ASSERT(refused("load_threads", "0", false), "load_threads = 0 is rejected");
+        ASSERT(refused("load_threads", "1.5", false), "fractional load_threads is rejected");
+        ASSERT(refused("load_threads", "", true), "calibration without load_threads is rejected");
+        {
+            const Calibration c2 = calibrate(kp, 2);
+            ASSERT(c2.load_threads == 2 && c2.model.valid(), "calibration under 2 concurrent threads is valid and records its load");
+            writeCalibration(c2, path + ".2");
+            ASSERT(readCalibration(path + ".2").load_threads == 2, "load_threads survives write/read");
+        }
         PartitionCosts again = calibrateCosts(kp, cal.model);
         ASSERT(again.beta_p == cal.costs.beta_p && again.beta_rec == cal.costs.beta_rec,
                "Phase III betas are a deterministic function of the cost model");
@@ -130,9 +148,9 @@ int main() {
         c.num_fog_nodes = 10;
         c.failures_per_epoch = 2;
         c.failure_fraction = 0.5;
-        Result r1 = run(c, ctx, 3);
+        Result r1 = run(c, mctx, 3);
         Result r2;
-        std::thread th([&]() { r2 = run(c, ctx, 3); });
+        std::thread th([&]() { r2 = run(c, mctx, 3); });
         th.join();
         bool same = r1.ep.size() == r2.ep.size();
         int differing = 0;
@@ -223,12 +241,12 @@ int main() {
         ASSERT_EQ(r.audit.unauthorized_unexplained, 0, "rejected reports only at reassigned slots or crashed nodes");
     }
 
-    TEST_SECTION("Timing robustness: outage recovery holds for CPU 0.5x-1.3x the calibrated speed");
+    TEST_SECTION("Timing robustness: outage recovery holds for CPU 0.5x-1.3x the reference speed");
     {
         // A recovery that only works for one particular service time is a
         // race. Light load, so every scale must still recover every report.
         for (double scale : {0.5, 0.6, 0.8, 1.2, 1.3}) {
-            Calibration sc = cal;
+            Calibration sc = refcal;
             for (int i = 0; i < kOpCount; ++i) {
                 sc.model.call_ms[i] *= scale;
                 sc.model.byte_ms[i] *= scale;
@@ -276,6 +294,32 @@ int main() {
         ASSERT_EQ(unexplained, 0, "every rejected report is at a restarted node or a reassigned slot");
         ASSERT(failovers >= 60, "enough failovers exercised (" << failovers << ")");
         ASSERT_EQ(not_resent, 0, "every report lost at a crashed writer was resent (route-update race)");
+    }
+
+    TEST_SECTION("U_due after a crash covers slots delegated away on a stale route");
+    {
+        // A slot delegated away by an owner shortly before it crashes keeps
+        // its old route at the sensors until the DSP route update arrives, so
+        // its reports reach the dead owner. The failover does not transfer that
+        // slot, yet the reports are missing and due: U_due = E_due \ R (tex
+        // 1540-1548) must include them. This is the Exp1 scenario B fixed_slot
+        // point (failure at 25%) for run 1, which lost 3 reports before the fix
+        // under the reference calibration.
+        RunConfig c;
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.num_epochs = 30;
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = FIXED_M;
+        c.dmc = false;
+        c.failures_per_epoch = 1;
+        c.failure_fraction = 0.25;
+        Result r = run(c, ctx, 17172725155386507981ULL);  // runSeed(1)
+        const int64_t outside = r.audit.lost_outside_moved, not_resent = r.audit.lost_not_resent,
+                      delegations = r.audit.delegations_active, failovers = r.audit.failovers;
+        ASSERT(delegations > 0 && failovers > 0, "delegations (" << delegations << ") and failovers (" << failovers << ") exercised");
+        ASSERT(outside > 0, "reports lost on a stale route at a crashed owner were resent via U_due (" << outside << ")");
+        ASSERT_EQ(not_resent, 0, "every report lost at a crashed writer was resent (stale delegated route)");
     }
 
     TEST_SECTION("Delegation under burst and degraded nodes");

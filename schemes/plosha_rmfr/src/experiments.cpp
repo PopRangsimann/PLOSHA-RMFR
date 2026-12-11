@@ -373,7 +373,8 @@ void checkAudit(const RunAudit& a, const RunConfig& c, const std::string& where)
         const double ratio = a.modeled_cpu_ms / a.measured_cpu_ms;
         if (ratio < kModelRatioMin || ratio > kModelRatioMax)
             fail("cost model accounts for " + std::to_string(ratio) +
-                 " of measured CPU (calibration file does not match this machine?)");
+                 " of measured CPU (calibration file does not match this machine or this load?"
+                 " Calibrate with --calibrate at the same --threads and run one plosha_rmfr process at a time)");
     }
 }
 
@@ -650,6 +651,7 @@ void runExperiment(int e, const CliOptions& o, const SharedContext& ctx) {
     kv.emplace_back("calibrated_costs", costText(ctx.cal.costs));
     kv.emplace_back("calibration_created_utc", ctx.cal.created_utc);
     kv.emplace_back("calibration_host", ctx.cal.host);
+    kv.emplace_back("calibration_load_threads", std::to_string(ctx.cal.load_threads));
     kv.emplace_back("calibration_source", o.calibration_path.empty() ? "measured at startup" : o.calibration_path);
     {
         std::ostringstream s;

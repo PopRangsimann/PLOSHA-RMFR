@@ -10,7 +10,7 @@ DATASET="$(cd "$SRC_DIR/../../.." && pwd)/dataset/plosha_dataset.csv"
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
 (cd "$SRC_DIR" && make -s)
-"$SRC_DIR/plosha_rmfr" --calibrate "$WORK/cal.txt" >/dev/null
+"$SRC_DIR/plosha_rmfr" --calibrate "$WORK/cal.txt" --threads 3 >/dev/null
 for t in 1 3; do
     mkdir -p "$WORK/t$t"
     "$SRC_DIR/plosha_rmfr" --experiment 3 --smoke --runs 3 --epochs 4 --threads "$t" \
