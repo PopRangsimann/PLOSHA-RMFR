@@ -100,6 +100,8 @@ reject "unknown --foo"           -- --foo
 reject "retired EPOCHS=5"        EPOCHS=5 --
 reject "retired EXPERIMENTS=1"   EXPERIMENTS=1 --
 reject "MODE=sgx"                MODE=sgx --
+reject "--threads above physical cores" -- --threads 4096
+reject "6 parallel x (cores/6 + 1) threads" -- --threads "$(( ($(lscpu -p=Core,Socket | grep -v '^#' | sort -u | wc -l) / 6) + 1 ))"
 if out=$(cd "$WORK" && bash "$ROOT_DIR/run_benchmark_snp.sh" --help 2>&1) && echo "$out" | grep -q -- '--experiment <1-6|all>'; then
     PASS "--help documents --experiment <1-6|all>"
 else

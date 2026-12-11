@@ -17,7 +17,11 @@
 #    --experiment <1-6|all>  experiment to run; repeat or comma-separate for
 #                            several (e.g. --experiment 1,3). Default: all
 #    --threads <N>           worker threads per plosha_rmfr process (default:
-#                            nproc / number of processes)
+#                            physical cores / concurrent processes). Busy
+#                            threads may not exceed the physical cores: two
+#                            busy SMT siblings make each primitive cost about
+#                            twice the calibrated CPU, and plosha_rmfr's cost
+#                            model hard check then fails the run.
 #    --variant <NAME>        run only sweep points of this variant
 #    --runs <N>              independent runs per sweep point
 #    --epochs <N>            epochs per run
@@ -28,8 +32,8 @@
 #                   results are also copied into exp*_native dirs, as
 #                   run_benchmark.sh does for its native run.
 #    PARALLEL_MODE  experiments (default): one process per experiment, all in
-#                   parallel, each with its own log and nproc/N threads.
-#                   threads: one process at a time with all cores (a single
+#                   parallel, each with its own log and cores/N threads.
+#                   threads: one process at a time with all physical cores (a single
 #                   --experiment all process when all six are selected).
 #    RUN_BASELINES  1 (default) | 0   0 runs PLOSHA-RMFR and its checks only
 #    SNPGUEST       snpguest binary (default: PATH, then ~/snpguest/...)
@@ -100,19 +104,23 @@ for e in $EXPERIMENTS; do PLOSHA_EXP_DIRS="$PLOSHA_EXP_DIRS $(exp_dir "$e")"; do
 PLOSHA_EXP_DIRS=$(echo $PLOSHA_EXP_DIRS)
 export PLOSHA_EXP_DIRS
 
-NPROC=$(nproc)
+# Physical cores (unique core,socket pairs); SMT siblings do not count.
+CORES=$(lscpu -p=Core,Socket 2>/dev/null | grep -v '^#' | sort -u | wc -l)
+[ "$CORES" -ge 1 ] || CORES=$(nproc)
+if [ "$PARALLEL_MODE" = "experiments" ]; then CONCURRENT=$N_EXP; else CONCURRENT=1; fi
 if [ -z "$THREADS" ]; then
-  if [ "$PARALLEL_MODE" = "experiments" ]; then
-    THREADS=$(( NPROC / N_EXP )); [ "$THREADS" -ge 1 ] || THREADS=1
-  else
-    THREADS=$NPROC
-  fi
+  THREADS=$(( CORES / CONCURRENT )); [ "$THREADS" -ge 1 ] || THREADS=1
+fi
+if [ $(( THREADS * CONCURRENT )) -gt "$CORES" ]; then
+  echo "ERROR: $CONCURRENT process(es) x --threads $THREADS exceeds $CORES physical cores;" \
+       "the calibrated cost model would not hold (use fewer threads or PARALLEL_MODE=threads)" >&2
+  exit 1
 fi
 
 mkdir -p "$LOG_DIR"
 echo "=========================================="
 echo "  PLOSHA-RMFR Benchmark Runner (SEV-SNP)"
-echo "  mode=$MODE parallel=$PARALLEL_MODE threads/process=$THREADS"
+echo "  mode=$MODE parallel=$PARALLEL_MODE threads/process=$THREADS physical_cores=$CORES"
 echo "  experiments: $EXPERIMENTS ($PLOSHA_EXP_DIRS)"
 echo "  plosha_rmfr options: ${PASS_ARGS[*]:-<defaults>}"
 echo "  logs: $LOG_DIR"
