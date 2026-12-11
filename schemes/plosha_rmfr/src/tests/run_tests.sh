@@ -69,17 +69,19 @@ if [ "$MODE" != "--sgx-only" ] && [ "$MODE" != "--snp-only" ]; then
     run_test "T4: End-to-end engine and Exp1-6 configuration" \
         "./test_engine"
 
-    # ---------------------------------------------------------
-    # T7: Gramine manifest & SGX readiness (needs Gramine, no benchmark)
-    # ---------------------------------------------------------
-    run_test "T7: Gramine manifest and SGX readiness" \
-        "bash test_gramine_manifest.sh"
+    if [ "$MODE" != "--no-sgx" ]; then
+        # ---------------------------------------------------------
+        # T7: Gramine manifest & SGX readiness (needs Gramine, no benchmark)
+        # ---------------------------------------------------------
+        run_test "T7: Gramine manifest and SGX readiness" \
+            "bash test_gramine_manifest.sh"
 
-    # ---------------------------------------------------------
-    # T8: Real TEE hardware execution
-    # ---------------------------------------------------------
-    run_test "T8: Real TEE hardware (report transform inside enclave)" \
-        "bash test_tee_hardware.sh"
+        # ---------------------------------------------------------
+        # T8: Real TEE hardware execution
+        # ---------------------------------------------------------
+        run_test "T8: Real TEE hardware (report transform inside enclave)" \
+            "bash test_tee_hardware.sh"
+    fi
 
     run_test "T10: No references to removed items" \
         "bash test_no_dead_references.sh"
@@ -92,6 +94,17 @@ if [ "$MODE" != "--sgx-only" ] && [ "$MODE" != "--snp-only" ]; then
 
     run_test "T13: SEV-SNP tooling self-test (manifest, checks, runner)" \
         "bash test_snp_selftest.sh"
+
+    run_test "T14: Paper trace (tex equations, parameters and mismatch witnesses)" \
+        "make -s test_paper_trace && ./test_paper_trace"
+
+    run_test "T15: Statistical analysis (plots/stats.py vs tex)" \
+        "python3 test_stats.py"
+
+    # T16 reads this log: every matrix row must point at a pass line above.
+    sleep 1
+    run_test "T16: Paper-to-code traceability matrix (all rows, self-test)" \
+        "python3 verify_traceability.py --log '$LOG' --selftest --md '$ROOT_DIR/docs/evidence/TRACEABILITY.md'"
 fi
 
 # ---------------------------------------------------------

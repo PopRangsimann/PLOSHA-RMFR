@@ -17,7 +17,8 @@ COMMON_SRCS = \
 TESTS = \
     test_equations \
     test_crypto \
-    test_engine
+    test_engine \
+    test_paper_trace
 
 .PHONY: all run clean
 

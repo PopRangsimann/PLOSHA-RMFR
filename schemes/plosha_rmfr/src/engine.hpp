@@ -33,7 +33,7 @@ private:
     std::vector<uint32_t> values_;
 };
 
-// Calibration fixed before test evaluation (tex 3874-3878): per-primitive
+// Calibration fixed before test evaluation (tex 3889-3893): per-primitive
 // CPU costs and the Phase III coefficients derived from them on a separate
 // development trace. Written once per platform and reused by every
 // experiment, so all runs of all experiments share the same cost model.
