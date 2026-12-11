@@ -33,6 +33,7 @@ struct Variant {
     SlotPolicy policy;
     int fixed_m;
     bool dmc;
+    Recovery recovery = Recovery::Rmfr;
 };
 
 // Exp1 (tex 3915-3934).
@@ -48,6 +49,10 @@ const std::vector<Variant> kRmfrVariants = {
     {"rmfr_nodmc", SlotPolicy::Adaptive, FIXED_M, false},
     {"fixed_dmc", SlotPolicy::Fixed, FIXED_M, true},
     {"full_rmfr", SlotPolicy::Adaptive, FIXED_M, true},
+    // External baselines with their native recovery (tex 4084-4101, 4280, 4350).
+    {"ref24_ppda", SlotPolicy::Fixed, 1, false, Recovery::Ref24},
+    {"ref37_ftws", SlotPolicy::Fixed, 1, false, Recovery::Ref37},
+    {"ref38_ftsec", SlotPolicy::Fixed, REF38_SYNC_SLOTS, true, Recovery::Ref38},
 };
 
 RunConfig base(const CliOptions& o, int sensors, int nodes) {
@@ -63,6 +68,7 @@ void apply(RunConfig& c, const Variant& v) {
     c.slot_policy = v.policy;
     c.fixed_m = v.fixed_m;
     c.dmc = v.dmc;
+    c.recovery = v.recovery;
 }
 
 std::vector<int> sensorSweep(bool smoke) {
@@ -136,7 +142,8 @@ std::vector<SweepPoint> experimentPoints(int e, const CliOptions& o) {
         // 20% of nodes degraded from epoch 21 (tex 4011-4017).
         const std::vector<int> fog = sm ? std::vector<int>{5, 10} : std::vector<int>{5, 10, 25, 50, 75, 100};
         const std::vector<std::pair<std::string, Scheduler>> sch = {
-            {"plosha", Scheduler::Plosha}, {"reactive", Scheduler::Reactive}, {"norisk", Scheduler::NoRisk}};
+            {"plosha", Scheduler::Plosha}, {"reactive", Scheduler::Reactive}, {"norisk", Scheduler::NoRisk},
+            {"ref22_feddqn", Scheduler::Ref22}, {"ref37_ftws", Scheduler::Ref37}, {"ref38_ftsec", Scheduler::Ref38}};
         for (auto& [name, s] : sch)
             for (int n : fog) {
                 SweepPoint p;
@@ -255,7 +262,7 @@ std::vector<SweepPoint> experimentPoints(int e, const CliOptions& o) {
                 apply(p.cfg, v);
                 p.cfg.failures_per_epoch = f;
                 p.cfg.failure_fraction = 0.5;
-                p.cfg.disruption_fraction = 0.001;
+                p.cfg.disruption_fraction = EXP6_DISRUPTION_PROB;
                 p.labels = {{"scenario", "A"}, {"variant", v.name}, {"failures", num(f)},
                             {"failure_ratio", num(static_cast<double>(f) / big_n)}};
                 pts.push_back(p);
@@ -328,6 +335,8 @@ struct RunOutput {
 };
 
 // Hard checks every run must pass; a violation aborts the experiment.
+constexpr double kModelRatioMin = 0.5, kModelRatioMax = 1.25;
+
 void checkAudit(const RunAudit& a, const RunConfig& c, const std::string& where) {
     auto fail = [&](const std::string& what) {
         throw std::runtime_error("hard check failed (" + where + "): " + what);
@@ -348,6 +357,24 @@ void checkAudit(const RunAudit& a, const RunConfig& c, const std::string& where)
     if (c.failures_per_epoch > 0 && a.failovers == 0) fail("failures injected but no failover happened");
     if (c.failures_per_epoch == 0 && c.disruption_fraction == 0.0 && a.checkpoints_registered == 0)
         fail("no checkpoint registered");
+    if (a.unauthorized_unexplained != 0)
+        fail(std::to_string(a.unauthorized_unexplained) + " reports rejected at a slot whose writer never changed");
+    if (c.retransmission && a.lost_not_resent != 0)
+        fail(std::to_string(a.lost_not_resent) + " reports lost at a crashed writer were never resent after restore");
+    if (a.owner_crashes != a.owner_crashes_fenced + a.owner_crashes_undetected + a.owner_crashes_no_candidate +
+                              a.owner_crashes_guard_blocked + a.owner_crashes_unassessed + a.owner_crashes_unexplained)
+        fail("owner outage outcomes do not add up");
+    if (a.owner_crashes_unexplained != 0)
+        fail(std::to_string(a.owner_crashes_unexplained) +
+             " owner outages assessed but neither failed over nor blocked by a guard or missing candidate");
+    // The cost model drives the simulated clock; it must account for the CPU
+    // the run actually spent (a stale or foreign calibration file fails here).
+    if (a.measured_cpu_ms > 50.0) {
+        const double ratio = a.modeled_cpu_ms / a.measured_cpu_ms;
+        if (ratio < kModelRatioMin || ratio > kModelRatioMax)
+            fail("cost model accounts for " + std::to_string(ratio) +
+                 " of measured CPU (calibration file does not match this machine?)");
+    }
 }
 
 std::vector<RunOutput> runPoint(const SweepPoint& p, const CliOptions& o, const SharedContext& ctx) {
@@ -392,14 +419,22 @@ const char* kAuditCols[] = {"reports_expected", "reports_admitted", "duplicates_
                             "max_activations_per_domain_epoch", "activation_bound", "domain_epochs",
                             "nonzero_sum_errors", "decrypted_aggregates", "coverage_violations",
                             "infeasible_thresholds", "nodes_failed", "unauthorized_reports",
-                            "range_rejections", "no_candidate", "gen_violations", "sum_checks_complete"};
+                            "range_rejections", "no_candidate", "gen_violations", "sum_checks_complete",
+                            "unauthorized_unexplained", "lost_not_resent", "replica_reincluded", "backup_failovers", "owner_crashes", "owner_crashes_fenced",
+                            "owner_crashes_undetected", "owner_crashes_no_candidate",
+                            "owner_crashes_guard_blocked", "owner_crashes_unassessed",
+                            "owner_crashes_unexplained", "modeled_cpu_us", "measured_cpu_us"};
 std::vector<int64_t> auditValues(const RunAudit& a) {
     return {a.reports_expected, a.reports_admitted, a.duplicates_rejected, a.auth_failures,
             a.stale_checkpoints_rejected, a.checkpoints_registered, a.failovers, a.micro_recoveries,
             a.delegations_active, a.delegations_standby, a.max_activations_per_domain_epoch,
             a.activation_bound, a.domain_epochs, a.nonzero_sum_errors, a.decrypted_aggregates,
             a.coverage_violations, a.infeasible_thresholds, a.nodes_failed, a.unauthorized_reports,
-            a.range_rejections, a.no_candidate, a.gen_violations, a.sum_checks_complete};
+            a.range_rejections, a.no_candidate, a.gen_violations, a.sum_checks_complete,
+            a.unauthorized_unexplained, a.lost_not_resent, a.replica_reincluded, a.backup_failovers, a.owner_crashes, a.owner_crashes_fenced, a.owner_crashes_undetected,
+            a.owner_crashes_no_candidate, a.owner_crashes_guard_blocked, a.owner_crashes_unassessed,
+            a.owner_crashes_unexplained, static_cast<int64_t>(std::llround(a.modeled_cpu_ms * 1000.0)),
+            static_cast<int64_t>(std::llround(a.measured_cpu_ms * 1000.0))};
 }
 
 std::string costText(const PartitionCosts& c) {
@@ -424,6 +459,41 @@ std::string hex(const Bytes& b) {
 // [1, m_max] with the lowest measured J_obs; G_opt compares the policy's
 // measured J_obs on the same instance.
 using InstanceMap = std::map<std::tuple<int, int, int>, InstanceRecord>;  // (run, epoch, domain)
+}  // namespace
+
+double empiricalGap(const InstanceRecord& policy, const std::vector<InstanceRecord>& fixed, int* oracle_m) {
+    // tex 4214-4245: J_i^obs(m) = C^cp_i(m) + Risk_i(t) C^rec_i(m) for one
+    // instance i, so every m is costed with the same Risk_i(t) (the policy's
+    // prediction) and with C^cp, C^rec measured for that m on the matched
+    // trace. J_i^obs(m*) is the m = m* member of that set, so G_opt >= 0.
+    double best = std::numeric_limits<double>::infinity();
+    int best_m = -1;
+    double j_star = -1;
+    std::set<int> seen;
+    for (const InstanceRecord& f : fixed) {
+        if (f.epoch != policy.epoch || f.domain != policy.domain)
+            throw std::runtime_error("Exp4 oracle mixes instances");
+        if (!seen.insert(f.m).second) throw std::runtime_error("Exp4 oracle: duplicate fixed m");
+        const double j = f.c_cp + policy.risk * f.c_rec;
+        if (f.m == policy.m) j_star = j;
+        if (j < best) {
+            best = j;
+            best_m = f.m;
+        }
+    }
+    if (static_cast<int>(seen.size()) != M_MAX || *seen.begin() != 1 || *seen.rbegin() != M_MAX)
+        throw std::runtime_error("Exp4 oracle needs every m in [1, m_max]");
+    if (!(best > 0)) throw std::runtime_error("oracle cost must be positive");
+    if (j_star < 0) throw std::runtime_error("selected m* outside the fixed-m sweep");
+    const double g = (j_star - best) / best;
+    if (g < 0) throw std::runtime_error("hard check failed: G_opt < 0");
+    if (policy.m == best_m && g != 0.0) throw std::runtime_error("hard check failed: m* = oracle but G_opt != 0");
+    if (oracle_m) *oracle_m = best_m;
+    return g;
+}
+
+namespace {
+
 void writeExp4Gap(const std::string& dir, const std::vector<SweepPoint>& pts,
                   const std::vector<InstanceMap>& inst, int runs) {
     std::map<std::string, std::vector<size_t>> fixed;
@@ -439,7 +509,7 @@ void writeExp4Gap(const std::string& dir, const std::vector<SweepPoint>& pts,
     }
     std::ofstream f(dir + "/results_gap.csv");
     if (!f) throw std::runtime_error("cannot write results_gap.csv");
-    f << "condition,policy,g_opt,std_g_opt,g_opt_median,frac_m_equals_oracle,oracle_m_mean,policy_m_mean,instances,runs\n"
+    f << "condition,policy,g_opt,std_g_opt,g_opt_median,g_opt_min,frac_m_equals_oracle,oracle_m_mean,policy_m_mean,instances,runs\n"
       << std::setprecision(10);
     for (auto& [cond, idx] : fixed) {
         if (static_cast<int>(idx.size()) != M_MAX) throw std::runtime_error("oracle needs every m in [1, m_max]");
@@ -448,23 +518,21 @@ void writeExp4Gap(const std::string& dir, const std::vector<SweepPoint>& pts,
             std::vector<double> all_g;
             double eq = 0, om = 0, pm = 0;
             int64_t n = 0;
+            double g_min = std::numeric_limits<double>::infinity();
             for (int r = 0; r < runs; ++r) {
                 double sum = 0;
                 int cnt = 0;
                 for (auto& [key, rec] : inst[pi]) {
                     if (std::get<0>(key) != r) continue;
-                    double best = std::numeric_limits<double>::infinity();
-                    int best_m = -1;
+                    std::vector<InstanceRecord> fixed_recs;
                     for (size_t fi : idx) {
                         auto it = inst[fi].find(key);
                         if (it == inst[fi].end()) throw std::runtime_error("unmatched Exp4 instance");
-                        if (it->second.j_obs < best) {
-                            best = it->second.j_obs;
-                            best_m = it->second.m;
-                        }
+                        fixed_recs.push_back(it->second);
                     }
-                    if (!(best > 0)) throw std::runtime_error("oracle cost must be positive");
-                    const double g = (rec.j_obs - best) / best;
+                    int best_m = -1;
+                    const double g = empiricalGap(rec, fixed_recs, &best_m);
+                    g_min = std::min(g_min, g);
                     sum += g;
                     cnt++;
                     all_g.push_back(g);
@@ -483,7 +551,7 @@ void writeExp4Gap(const std::string& dir, const std::vector<SweepPoint>& pts,
             for (double x : run_g) var += (x - mu) * (x - mu);
             const double sd = run_g.size() > 1 ? std::sqrt(var / (run_g.size() - 1)) : 0.0;
             std::sort(all_g.begin(), all_g.end());
-            f << cond << "," << pol << "," << mu << "," << sd << "," << all_g[all_g.size() / 2] << ","
+            f << cond << "," << pol << "," << mu << "," << sd << "," << all_g[all_g.size() / 2] << "," << g_min << ","
               << eq / n << "," << om / n << "," << pm / n << "," << n << "," << runs << "\n";
         }
     }
@@ -565,8 +633,21 @@ void runExperiment(int e, const CliOptions& o, const SharedContext& ctx) {
     auto kv = baseProvenance("paper Exp" + std::to_string(e) + " (" + experimentDir(e) + ")", o);
     kv.emplace_back("sweep_points", std::to_string(pts.size()));
     kv.emplace_back("threads", std::to_string(o.threads));
-    kv.emplace_back("calibrated_costs", costText(ctx.costs));
+    kv.emplace_back("calibrated_costs", costText(ctx.cal.costs));
+    kv.emplace_back("calibration_created_utc", ctx.cal.created_utc);
+    kv.emplace_back("calibration_host", ctx.cal.host);
+    kv.emplace_back("calibration_source", o.calibration_path.empty() ? "measured at startup" : o.calibration_path);
+    {
+        std::ostringstream s;
+        s << std::setprecision(6);
+        for (int i = 0; i < kOpCount; ++i)
+            s << (i ? " " : "") << opName(i) << "=" << ctx.cal.model.call_ms[i] << "ms+"
+              << ctx.cal.model.byte_ms[i] * 1024.0 << "ms/KiB";
+        kv.emplace_back("cost_model", s.str());
+    }
+    kv.emplace_back("clock", "simulated; service time = calibrated primitive costs / server rate");
     kv.emplace_back("fog_speed_scale", num(FOG_SPEED_SCALE));
+    if (e == 6) kv.emplace_back("exp6_disruption_prob", num(EXP6_DISRUPTION_PROB));
     kv.emplace_back("bpv_pool_k", std::to_string(BPV_POOL_SIZE) + "/" + std::to_string(BPV_SUBSET_K));
     kv.emplace_back("epoch_s", num(EPOCH_S));
     kv.emplace_back("reports_per_sensor", std::to_string(REPORTS_PER_SENSOR));

@@ -9,18 +9,23 @@
 //           reliability reinforcement
 // Phase V   AFLTO threshold update with projection onto T
 //
-// All cryptography is executed for real. The measured thread CPU time of an
-// operation, divided by the executing server's rate, is its service time on
-// the simulated clock (fog nodes: FOG_SPEED_SCALE * speed; KRM and cloud: 1).
+// All cryptography is executed for real. The calibrated cost of the primitives
+// an operation executed (CostModel over the per-thread operation counters),
+// divided by the executing server's rate, is its service time on the
+// simulated clock (fog nodes: FOG_SPEED_SCALE * speed; KRM and cloud: 1).
 
 #include "engine.hpp"
+#include "dqn_network.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
+#include <unistd.h>
 #include <deque>
 #include <fstream>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -75,7 +80,23 @@ double u01(uint64_t seed, uint64_t a, uint64_t b = 0, uint64_t c = 0, uint64_t d
 }
 enum Stream : uint64_t { kSpeed = 1, kNet, kPhase, kData, kDisrupt, kFail, kDegrade, kHb };
 
+// Cost model of the run executing on this thread (set by ModelScope).
+thread_local const CostModel* t_model = nullptr;
+struct ModelScope {
+    const CostModel* prev;
+    explicit ModelScope(const CostModel* m) : prev(t_model) { t_model = m; }
+    ~ModelScope() { t_model = prev; }
+};
+// Modeled CPU ms of the primitives executed since construction.
 struct CpuTimer {
+    OpCounts o0 = threadOps();
+    double ms() const {
+        if (!t_model) throw std::logic_error("CpuTimer used outside a ModelScope");
+        return t_model->ms(threadOps() - o0);
+    }
+};
+// Measured thread CPU (reported overhead metrics only; never drives the clock).
+struct MeasuredTimer {
     double t0 = threadCpuMs();
     double ms() const { return threadCpuMs() - t0; }
 };
@@ -107,7 +128,10 @@ struct Envelope {
     std::array<uint8_t, kNonceBytes> nonce{};
     Bytes ct;
     std::array<uint8_t, kHmacBytes> tag{};
-    size_t size() const { return aad.size() + nonce.size() + ct.size() + tag.size(); }
+    Bytes psig;  // Ref. [24] native report: ECDSA signature over a_rid || Paillier ciphertext
+    size_t size() const {
+        return psig.empty() ? aad.size() + nonce.size() + ct.size() + tag.size() : aad.size() + ct.size() + psig.size();
+    }
 };
 
 struct CpMsg {         // signed DMC checkpoint message (one or more CP_{i,e,k})
@@ -151,6 +175,10 @@ struct FailRec {      // one injected outage affecting this domain-epoch
     std::vector<uint32_t> target;  // E_due(t_fail)
     int64_t n_due = 0, n_cp = 0;
     bool fenced = false;
+    bool owner = false;             // the failed node owned the domain-epoch
+    bool assessed = false;          // a Phase IV decision ran after detection
+    bool blocked_no_cand = false;   // failover chosen, no eligible candidate
+    bool blocked_guard = false;     // failover chosen, AllowEmergency refused
 };
 
 struct DE {           // domain-epoch (i, e)
@@ -164,16 +192,22 @@ struct DE {           // domain-epoch (i, e)
     std::vector<std::vector<uint32_t>> E;   // E_{i,e,k}
     std::vector<int> writer;                // authorized slot writer (KRM)
     std::vector<int> route;                 // sensors' routing per slot
+    std::vector<char> writer_changed;       // slot writer reassigned this epoch
     std::vector<SlotReg> reg;
     std::vector<char> reg_flag;
     int64_t n_reg = 0;
     // sensor-side buffers
     std::vector<Envelope> env;
     std::vector<char> generated, acked;
+    std::vector<int> lost_at;    // node a report was last lost at (crashed writer), -1 if none
+    std::vector<char> resent;    // retransmitted after being lost
     // timing per report
     std::vector<double> t_admit, t_regd;
     RecoveryControl rc;
     int activations = 0;
+    int priority = -1;  // Ref. [22] K-means task priority (0 low .. 2 high)
+    int backup = -1;    // Ref. [37] passive replica / Ref. [38] standby
+    std::vector<char> rep_held;  // Ref. [37]: envelope held by the replica
     double last_ru = 0.0;
     bool have_ru = false;
     bool finalized = false, finalize_queued = false;
@@ -281,6 +315,25 @@ struct Simulation::Impl {
     std::vector<EpochAcc> acc;
     std::vector<int> finalized_count;
     std::vector<double> report_cpu_samples;
+
+    // ---- External baseline schedulers (Exp2, tex 3994-4009) ---------------
+    // Ref. [22] FedDQN: per-node DQN agent, K-means task priority, federated
+    // averaging. Ref. [37]: fluctuation-aware expected-load placement on
+    // current measurements. Ref. [38]: multi-timescale EWMA rate prediction
+    // with proactive re-placement (Heu/Adj). Each replaces only the
+    // delegation decision; report processing and checkpointing are common.
+    struct DqnSample { std::vector<double> s; int a; double r; std::vector<double> s2; };
+    struct DqnAgent { DQNNetwork net; std::deque<DqnSample> replay; int64_t decisions = 0; };
+    struct DqnPending { std::vector<double> s; int a; int node; };
+    std::vector<DqnAgent> dqn;
+    std::map<std::pair<int, int>, DqnPending> dqn_pending;  // (domain, epoch)
+    std::mt19937_64 brng;
+    double dqn_eps = 1.0;
+    int64_t assess_rounds = 0;
+    std::vector<std::deque<double>> w_hist;                 // Ref. [37]
+    std::vector<double> ew_fast, ew_slow;                   // Ref. [38]
+    static constexpr int kDqnActions = 4;                   // keep + 3 least-loaded targets
+    static constexpr int kDqnState = 5;
     double end_time = 0.0;
     int sensors_per_domain = 0;
     std::vector<InstanceRecord> instances;
@@ -394,6 +447,17 @@ struct Simulation::Impl {
         acc.resize(cfg.num_epochs);
         finalized_count.assign(cfg.num_epochs, 0);
         des.resize(cfg.num_epochs);
+        w_hist.assign(n, {});
+        ew_fast.assign(n, 0.0);
+        ew_slow.assign(n, 0.0);
+        if (cfg.scheduler == Scheduler::Ref22) {
+            brng.seed(seed ^ 0x22feddeadbeefULL);
+            std::mt19937 init(static_cast<uint32_t>(seed ^ 0x2222));
+            dqn.resize(n);
+            DQNNetwork g;
+            g.init(kDqnState, kDqnActions, init);
+            for (auto& a : dqn) a.net = g;  // common initial global model
+        }
         // Capability ratio r:1 with mean speed 1: speeds uniform in [s, r s].
         const double r = cfg.heterogeneity_ratio;
         const double s_min = 2.0 / (1.0 + r);
@@ -574,6 +638,7 @@ struct Simulation::Impl {
                     v.cur = st;
                     v.cur.Rel = v.rel;
                     v.hat = ewma(v.cur, v.hat, w2.alpha);
+                    baselineObserve(j, v.cur);
                     v.t_state = now;
                 }};
             });
@@ -677,11 +742,11 @@ struct Simulation::Impl {
         de.kv = d.kv;
         const int64_t N = static_cast<int64_t>(sensors_per_domain) * R;
         // Phase III Step 1 (KRM, before collection).
-        CpuTimer t;
+        MeasuredTimer t;
         const Prediction p = pred(d.owner);
         de.plan_cap = p.cap;
         de.plan_risk = p.risk;
-        PartitionCosts c = ctx.costs;
+        PartitionCosts c = ctx.cal.costs;
         de.plan_a = cfg.slot_policy == SlotPolicy::RiskOnly ? slotOverheadRiskOnly(c)
                                                             : slotOverhead(p.cap, c);
         de.plan_b = reconstructionCoefficient(p.risk, static_cast<double>(N), c);
@@ -713,12 +778,17 @@ struct Simulation::Impl {
         }
         const size_t nr = de.rep.size();
         de.writer.assign(de.m, d.owner);
+        de.writer_changed.assign(de.m, 0);
+        if (cfg.recovery == Recovery::Ref37 || cfg.recovery == Recovery::Ref38) de.backup = leastLoadedOther(d.owner);
+        if (cfg.recovery == Recovery::Ref37) de.rep_held.assign(de.rep.size(), 0);
         de.route.assign(de.m, d.owner);
         de.reg.resize(de.m);
         de.reg_flag.assign(nr, 0);
         de.env.resize(nr);
         de.generated.assign(nr, 0);
         de.acked.assign(nr, 0);
+        de.lost_at.assign(nr, -1);
+        de.resent.assign(nr, 0);
         de.t_admit.assign(nr, -1);
         de.t_regd.assign(nr, -1);
         de.scope_nodes.insert(d.owner);
@@ -738,7 +808,7 @@ struct Simulation::Impl {
                 putU32(man, r.qk);
             }
         de.h = sha256(man);
-        cpu(KRM, e, de.plan_cpu_ms + tm.ms());
+        cpu(KRM, e, tm.ms());
         A(e).sample("selection_latency_ms", de.plan_cpu_ms);
         // Manifest goes to the owner with its plan.
         bytes(e, "b_coord", 4 * 4 + 32 + 4 * de.m);
@@ -783,10 +853,31 @@ struct Simulation::Impl {
         return a;
     }
 
+    // A report reached (or was addressed to) a crashed writer.
+    void noteLost(DE& de, uint32_t idx, int node) {
+        de.lost_at[idx] = node;
+        de.resent[idx] = 0;
+    }
+
     void sensorSend(DE& de, uint32_t idx, bool retrans) {
         if (de.finalized) return;
         const Report& r = de.rep[idx];
         Domain& d = domains[de.i];
+        if (!de.generated[idx] && cfg.recovery == Recovery::Ref24) {
+            // Ref. [24]: the sensor encrypts under Paillier and signs.
+            CpuTimer t;
+            Envelope& env = de.env[idx];
+            env.aad = aadFor(de, r);
+            BnPtr c = ops.encrypt(r.d);
+            env.ct.assign(ops.pub().ciphertextBytes(), 0);
+            if (BN_bn2binpad(c.get(), env.ct.data(), static_cast<int>(env.ct.size())) < 0)
+                throw std::runtime_error("ciphertext encoding failed");
+            Bytes msg = env.aad;
+            msg.insert(msg.end(), env.ct.begin(), env.ct.end());
+            env.psig = sensorKey(de.i, r.sensor).sign(msg);
+            A(de.e).add("sensor_cpu_ms", t.ms());
+            de.generated[idx] = 1;
+        }
         if (!de.generated[idx]) {
             CpuTimer t;
             Envelope& env = de.env[idx];
@@ -808,18 +899,69 @@ struct Simulation::Impl {
         if (r.disrupted) return;  // link down until after the deadline
         const int target = de.route[r.k];
         Node& n = nodes[target];
-        if (!n.alive) return;
+        if (retrans && de.lost_at[idx] >= 0) de.resent[idx] = 1;
+        if (cfg.recovery == Recovery::Ref37 && !retrans && de.backup >= 0 && de.backup != target) {
+            // Passive replica copy of the envelope (Ref. [37] replication).
+            bytes(de.e, "b_data", sz);
+            A(de.e).add("b_rep", static_cast<double>(sz));
+            const int b = de.backup;
+            const uint64_t binc = nodes[b].incarnation;
+            if (nodes[b].alive) {
+                DE* bp = &de;
+                at(now + nodes[b].net_s + sz / LINK_BYTES_PER_S, [this, bp, idx, b, binc]() {
+                    if (nodes[b].alive && nodes[b].incarnation == binc && !bp->finalized) bp->rep_held[idx] = 1;
+                });
+            }
+        }
+        if (!n.alive) {
+            noteLost(de, idx, target);
+            return;
+        }
         const uint64_t inc = n.incarnation;
         DE* dp = &de;
         const double t_sent = now;
         at(now + n.net_s + sz / LINK_BYTES_PER_S, [this, dp, idx, target, inc, t_sent]() {
-            if (!nodes[target].alive || nodes[target].incarnation != inc) return;
+            if (!nodes[target].alive || nodes[target].incarnation != inc) {
+                noteLost(*dp, idx, target);  // in flight when the writer crashed
+                return;
+            }
             admit(*dp, idx, target, t_sent);
         });
     }
 
     // Report admission at a fog enclave (Eq. report-validation) and atomic
     // inclusion into the micro-slot aggregate (Eq. atomic-report-inclusion).
+    // Completion of an admitted report at node j (service time svc).
+    std::function<void()> admitted(DE* dp, uint32_t idx, int j, double t_sent, double svc) {
+        return [this, dp, idx, j, t_sent, svc]() {
+                DE& de = *dp;
+                Node& n = nodes[j];
+                n.ep_admitted[de.e]++;
+                n.ep_service[de.e] += svc;
+                const double lat = now - t_sent;
+                n.win_lat += lat;
+                n.win_lat_n++;
+                if (de.t_admit[idx] < 0) {
+                    de.t_admit[idx] = now;
+                    audit.reports_admitted++;
+                }
+                de.rec_cost_sum += svc * 1000.0 + nodes[j].net_s * 1000.0;
+                de.rec_cost_n++;
+                run_rec_sum += svc * 1000.0 + nodes[j].net_s * 1000.0;
+                run_rec_n++;
+                LocalSlot& ls = localSlot(localDE(j, de), de.rep[idx].k);
+                if (ls.closed) markDirty(de, j, static_cast<int>(de.rep[idx].k));
+        };
+    }
+
+    // Ref. [24] per-sensor signing keys (created on first use).
+    std::map<std::pair<int, uint32_t>, std::unique_ptr<SigningKey>> sensor_keys;
+    const SigningKey& sensorKey(int domain, uint32_t sensor) {
+        auto& k = sensor_keys[{domain, sensor}];
+        if (!k) k = std::make_unique<SigningKey>();
+        return *k;
+    }
+
     void admit(DE& de, uint32_t idx, int j, double t_sent) {
         DE* dp = &de;
         enqueue(j, de.e, [this, dp, idx, j, t_sent]() -> Done {
@@ -828,7 +970,14 @@ struct Simulation::Impl {
             Node& n = nodes[j];
             if (de.finalized) return {};
             if (de.writer[r.k] != j || !n.keys.count({de.i, de.kv}) || !n.auth.count(de.i)) {
+                // Rejected by AuthorizedWriter / missing credentials. This is
+                // expected only for a slot whose writer was reassigned (stale
+                // route, or the new writer's keys still in flight) or at a
+                // node that crashed and restarted without this epoch's keys.
                 audit.unauthorized_reports++;
+                bool lost_state = false;  // j crashed (enclave state lost) during this epoch
+                for (const auto& f : de.fails) lost_state |= f.node == j;
+                if (!de.writer_changed[r.k] && !lost_state) audit.unauthorized_unexplained++;
                 return {};
             }
             LocalDE& L = localDE(j, de);
@@ -839,6 +988,26 @@ struct Simulation::Impl {
             CpuTimer t;
             const Envelope& env = de.env[idx];
             const Domain& d = domains[de.i];
+            if (cfg.recovery == Recovery::Ref24) {
+                // Ref. [24] edge: verify the sensor signature, then aggregate
+                // the Paillier ciphertext as received (no decryption).
+                Bytes msg = env.aad;
+                msg.insert(msg.end(), env.ct.begin(), env.ct.end());
+                if (env.aad != aadFor(de, r) || !verifySignature(sensorKey(de.i, r.sensor).pkey(), msg, env.psig)) {
+                    audit.auth_failures++;
+                    return {t.ms(), nullptr};
+                }
+                BnPtr c = bnNew();
+                if (!BN_bin2bn(env.ct.data(), static_cast<int>(env.ct.size()), c.get()))
+                    throw std::runtime_error("ciphertext decoding failed");
+                LocalSlot& ls = localSlot(L, r.k);
+                ops.mulInto(ls.C.get(), c.get());
+                ls.cover.push_back(idx);
+                L.included[idx] = 1;
+                const double ms = t.ms();
+                report_cpu_samples.push_back(ms);
+                return {ms, admitted(dp, idx, j, t_sent, ms / 1000.0 / (FOG_SPEED_SCALE * n.speed))};
+            }
             Bytes mac_in = env.aad;
             mac_in.insert(mac_in.end(), env.nonce.begin(), env.nonce.end());
             mac_in.insert(mac_in.end(), env.ct.begin(), env.ct.end());
@@ -870,26 +1039,7 @@ struct Simulation::Impl {
             L.included[idx] = 1;
             const double ms = t.ms();
             report_cpu_samples.push_back(ms);
-            const double svc = ms / 1000.0 / (FOG_SPEED_SCALE * n.speed);
-            return {ms, [this, dp, idx, j, t_sent, svc]() {
-                DE& de = *dp;
-                Node& n = nodes[j];
-                n.ep_admitted[de.e]++;
-                n.ep_service[de.e] += svc;
-                const double lat = now - t_sent;
-                n.win_lat += lat;
-                n.win_lat_n++;
-                if (de.t_admit[idx] < 0) {
-                    de.t_admit[idx] = now;
-                    audit.reports_admitted++;
-                }
-                de.rec_cost_sum += svc * 1000.0 + nodes[j].net_s * 1000.0;
-                de.rec_cost_n++;
-                run_rec_sum += svc * 1000.0 + nodes[j].net_s * 1000.0;
-                run_rec_n++;
-                LocalSlot& ls = localSlot(localDE(j, de), de.rep[idx].k);
-                if (ls.closed) markDirty(de, j, static_cast<int>(de.rep[idx].k));
-            }};
+            return {ms, admitted(dp, idx, j, t_sent, ms / 1000.0 / (FOG_SPEED_SCALE * n.speed))};
         });
     }
 
@@ -1015,6 +1165,7 @@ struct Simulation::Impl {
                 const size_t sz = m->msg.size() + m->sig.size();
                 bytes(de.e, "b_coord", sz);
                 A(de.e).add("checkpoint_bytes", static_cast<double>(sz));
+                if (cfg.recovery == Recovery::Ref38) A(de.e).add("b_mig", static_cast<double>(sz));  // standby sync
                 m->t_sent = now;
                 de.c_cp += (now - t_enq) * 1000.0;  // fog part (queue + service)
                 const double arr = uplinkArrival(j, sz);
@@ -1160,6 +1311,7 @@ struct Simulation::Impl {
     void periodicAssessment() {
         if (now > end_time) return;
         at(now + ASSESS_INTERVAL_S, [this]() { periodicAssessment(); });
+        if (cfg.scheduler == Scheduler::Ref22 && ++assess_rounds % DQN_FED_PERIOD == 0) federatedAverage();
         for (auto& row : des)
             for (auto& dep : row)
                 if (dep && !dep->finalized && now >= dep->t0) assess(*dep, false);
@@ -1185,6 +1337,15 @@ struct Simulation::Impl {
         enqueue(KRM, de.e, [this, dp, detection, t_enq]() -> Done {
             DE& de = *dp;
             if (de.finalized) return {};
+            if (baselineScheduler() && !detection && views[de.owner].available) {
+                MeasuredTimer mt;
+                const int cand = baselineDecide(de);
+                A(de.e).sample("scheduler_cpu_ms", mt.ms());
+                return {0.0, [this, dp, cand, t_enq]() {
+                    A(dp->e).sample("scheduling_latency_ms", (now - t_enq) * 1000.0);
+                    if (cand >= 0) delegateActive(*dp, cand);
+                }};
+            }
             CpuTimer t;
             const Domain& d = domains[de.i];
             const Thresholds& tau = d.aflto.tau;
@@ -1201,6 +1362,10 @@ struct Simulation::Impl {
             int cand = -1;
             if (mode == RecoveryMode::Failover || mode == RecoveryMode::Delegation)
                 cand = selectCandidate(own, tau);
+            // Ref. [37] / [38]: failover goes to the designated replica / standby.
+            if (mode == RecoveryMode::Failover && de.backup >= 0 && de.backup != own &&
+                views[de.backup].available && nodes[de.backup].alive)
+                cand = de.backup;
             const double ms = t.ms();
             return {ms, [this, dp, mode, ru, tau, cand, avail, t_enq, detection]() {
                 DE& de = *dp;
@@ -1239,8 +1404,239 @@ struct Simulation::Impl {
             std::max<int64_t>(audit.max_activations_per_domain_epoch, de.activations);
     }
 
+    // Active delegation: future micro-slots of de move to cand (DSP).
+    // guarded = the caller already passed allowNonEmergency.
+    bool delegateActive(DE& de, int cand, bool guarded = false) {
+        if (de.finalized || cand < 0 || cand == de.owner) return false;
+        std::vector<int> future;
+        for (int k = 0; k < de.m; ++k)
+            if (de.slotStart(k) >= now + DELEGATION_LEAD_S && de.writer[k] == de.owner) future.push_back(k);
+        if (future.empty()) return false;
+        if (!guarded && !allowNonEmergency(de.rc, now, T_COOL_S, B_MAX, de.deadline)) return false;
+        activation(de, false);
+        views[cand].reserved = true;
+        audit.delegations_active++;
+        A(de.e).add("delegations_active", 1);
+        A(de.e).add("migrations", 1);
+        for (int k : future) {
+            de.writer[k] = cand;
+            de.writer_changed[k] = 1;
+            nodes[cand].ep_assigned[de.e] += static_cast<int64_t>(de.E[k].size());
+        }
+        de.scope_nodes.insert(cand);
+        sendDsp(de, cand, future);
+        return true;
+    }
+
+    // ---- External baseline schedulers ------------------------------------
+    // Ref. [24] has no sensor-side retransmission buffer.
+    bool retransOn() const { return cfg.retransmission && cfg.recovery != Recovery::Ref24; }
+    int leastLoadedOther(int owner) const {
+        int best = -1;
+        for (size_t j = 0; j < nodes.size(); ++j) {
+            if (static_cast<int>(j) == owner || !views[j].available || !nodes[j].alive) continue;
+            if (best < 0 || views[j].cur.W < views[best].cur.W) best = static_cast<int>(j);
+        }
+        return best;
+    }
+
+    bool baselineScheduler() const {
+        return cfg.scheduler == Scheduler::Ref22 || cfg.scheduler == Scheduler::Ref37 ||
+               cfg.scheduler == Scheduler::Ref38;
+    }
+    std::vector<int> baselineCandidates(int owner) const {
+        std::vector<int> c;
+        for (size_t j = 0; j < nodes.size(); ++j)
+            if (static_cast<int>(j) != owner && views[j].available && views[j].attested && fresh(static_cast<int>(j)) &&
+                !views[j].reserved)
+                c.push_back(static_cast<int>(j));
+        return c;
+    }
+    void baselineObserve(int j, const NodeState& s) {
+        auto& h = w_hist[j];
+        h.push_back(s.W);
+        while (static_cast<int>(h.size()) > REF37_HISTORY) h.pop_front();
+        ew_fast[j] = REF38_ALPHA_FAST * s.W + (1 - REF38_ALPHA_FAST) * ew_fast[j];
+        ew_slow[j] = REF38_ALPHA_SLOW * s.W + (1 - REF38_ALPHA_SLOW) * ew_slow[j];
+    }
+    double ref37Load(int j) const {  // mean + kappa * std of recent utilization
+        const auto& h = w_hist[j];
+        if (h.empty()) return views[j].cur.W;
+        double m = 0;
+        for (double x : h) m += x;
+        m /= h.size();
+        double v = 0;
+        for (double x : h) v += (x - m) * (x - m);
+        const double sd = h.size() > 1 ? std::sqrt(v / (h.size() - 1)) : 0.0;
+        return m + REF37_KAPPA * sd;
+    }
+    double ref38Pred(int j) const { return std::max(ew_fast[j], ew_slow[j]); }
+    int openDomainsOwned(int j) const {
+        int n = 0;
+        for (auto& row : des)
+            for (auto& dep : row)
+                if (dep && !dep->finalized && dep->owner == j && now >= dep->t0) n++;
+        return n;
+    }
+    std::vector<double> dqnState(const DE& de) const {
+        const View& v = views[de.owner];
+        double others = 0;
+        int n = 0;
+        for (size_t j = 0; j < nodes.size(); ++j)
+            if (static_cast<int>(j) != de.owner && views[j].available) {
+                others += views[j].cur.W;
+                n++;
+            }
+        return {v.cur.W, v.cur.Q, v.cur.L, n ? others / n : 0.0, de.priority / 2.0};
+    }
+    int baselineDecide(DE& de) {
+        const int own = de.owner;
+        std::vector<int> cand = baselineCandidates(own);
+        if (cfg.scheduler == Scheduler::Ref37) {
+            const double lo = ref37Load(own);
+            if (lo <= REF37_OVERLOAD || cand.empty()) return -1;
+            int best = -1;
+            double bl = kInf;
+            for (int j : cand)
+                if (ref37Load(j) < bl) {
+                    bl = ref37Load(j);
+                    best = j;
+                }
+            return bl + REF37_MARGIN < lo ? best : -1;
+        }
+        if (cfg.scheduler == Scheduler::Ref38) {
+            const double u = ref38Pred(own);
+            if (u <= REF38_ADJ_THRESHOLD || cand.empty()) return -1;
+            const double share = u / std::max(1, openDomainsOwned(own));  // this domain's predicted load
+            int best = -1;
+            double bu = kInf;
+            for (int j : cand)
+                if (ref38Pred(j) + share < bu) {
+                    bu = ref38Pred(j) + share;
+                    best = j;
+                }
+            return bu < u ? best : -1;
+        }
+        // Ref. [22] FedDQN on the owner's agent.
+        if (de.priority < 0) kmeansPriorities(de.e);
+        DqnAgent& ag = dqn[own];
+        const std::vector<double> s = dqnState(de);
+        const auto key = std::make_pair(de.i, de.e);
+        MeasuredTimer train;
+        auto it = dqn_pending.find(key);
+        if (it != dqn_pending.end()) {
+            // Reward of the previous decision on this domain-epoch: lower
+            // utilization, queue and latency at its node are better.
+            const View& pv = views[it->second.node];
+            const double r = -(pv.cur.Q + pv.cur.L + std::max(0.0, pv.cur.W - DQN_TARGET_UTIL));
+            DqnAgent& pa = dqn[it->second.node];
+            pa.replay.push_back({it->second.s, it->second.a, r, s});
+            if (static_cast<int>(pa.replay.size()) > DQN_REPLAY) pa.replay.pop_front();
+            for (int b = 0; b < DQN_BATCH && !pa.replay.empty(); ++b) {
+                const DqnSample& x = pa.replay[brng() % pa.replay.size()];
+                const auto q2 = pa.net.forward(x.s2);
+                const double target = x.r + DQN_GAMMA * *std::max_element(q2.begin(), q2.end());
+                pa.net.train(x.s, x.a, target, DQN_LR);
+            }
+            dqn_pending.erase(it);
+        }
+        A(de.e).add("training_cpu_ms", train.ms());
+        std::sort(cand.begin(), cand.end(), [&](int a, int b) {
+            return views[a].cur.W != views[b].cur.W ? views[a].cur.W < views[b].cur.W : a < b;
+        });
+        int a;
+        if (std::uniform_real_distribution<double>(0, 1)(brng) < dqn_eps)
+            a = static_cast<int>(brng() % kDqnActions);
+        else
+            a = ag.net.getBestAction(s);
+        dqn_eps = std::max(DQN_EPS_MIN, dqn_eps * DQN_EPS_DECAY);
+        ag.decisions++;
+        dqn_pending[key] = {s, a, own};
+        if (a == 0 || a > static_cast<int>(cand.size())) return -1;
+        const int target = cand[static_cast<size_t>(a - 1)];
+        dqn_pending[key].node = target;
+        return target;
+    }
+    // Ref. [22] K-means (K = 3) over the epoch's domain tasks, features
+    // [expected reports, owner utilization]; clusters ranked by centroid
+    // report volume give the task priority.
+    void kmeansPriorities(int e) {
+        std::vector<DE*> v;
+        for (auto& dep : des[e])
+            if (dep) v.push_back(dep.get());
+        double nmax = 1;
+        for (DE* d : v) nmax = std::max(nmax, static_cast<double>(d->rep.size()));
+        std::vector<std::array<double, 2>> x;
+        for (DE* d : v) x.push_back({d->rep.size() / nmax, views[d->owner].cur.W});
+        const int K = std::min<int>(3, static_cast<int>(x.size()));
+        std::vector<std::array<double, 2>> c(K);
+        std::vector<size_t> order(x.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return x[a][0] < x[b][0]; });
+        for (int k = 0; k < K; ++k) c[k] = x[order[(order.size() - 1) * k / std::max(1, K - 1)]];
+        std::vector<int> as(x.size(), 0);
+        for (int it = 0; it < 100; ++it) {
+            bool moved = false;
+            for (size_t p = 0; p < x.size(); ++p) {
+                int best = 0;
+                double bd = kInf;
+                for (int k = 0; k < K; ++k) {
+                    const double d = std::pow(x[p][0] - c[k][0], 2) + std::pow(x[p][1] - c[k][1], 2);
+                    if (d < bd) { bd = d; best = k; }
+                }
+                if (as[p] != best) { as[p] = best; moved = true; }
+            }
+            for (int k = 0; k < K; ++k) {
+                std::array<double, 2> s{0, 0};
+                int n = 0;
+                for (size_t p = 0; p < x.size(); ++p)
+                    if (as[p] == k) { s[0] += x[p][0]; s[1] += x[p][1]; n++; }
+                if (n) c[k] = {s[0] / n, s[1] / n};
+            }
+            if (!moved) break;
+        }
+        std::vector<int> rank(K);
+        std::iota(rank.begin(), rank.end(), 0);
+        std::sort(rank.begin(), rank.end(), [&](int a, int b) { return c[a][0] < c[b][0]; });
+        std::vector<int> pr(K);
+        for (int r = 0; r < K; ++r) pr[rank[r]] = r;
+        for (size_t p = 0; p < v.size(); ++p) v[p]->priority = pr[as[p]];
+    }
+
+    // Federated averaging of the node agents (weighted by decisions); the
+    // model upload and download are coordination traffic (B_fed).
+    void federatedAverage() {
+        if (dqn.empty()) return;
+        MeasuredTimer t;
+        const size_t P = static_cast<size_t>(dqn[0].net.numParameters());
+        std::vector<double> g(P, 0.0);
+        double tot = 0;
+        int part = 0;
+        for (size_t j = 0; j < dqn.size(); ++j) {
+            if (!nodes[j].alive) continue;
+            const double w = static_cast<double>(std::max<int64_t>(1, dqn[j].decisions));
+            const auto wj = dqn[j].net.getWeights();
+            for (size_t p = 0; p < P; ++p) g[p] += w * wj[p];
+            tot += w;
+            part++;
+        }
+        for (double& x : g) x /= tot;
+        for (size_t j = 0; j < dqn.size(); ++j)
+            if (nodes[j].alive) dqn[j].net.setWeights(g);
+        const int e = epochAt(now);
+        bytes(e, "b_coord", 2 * P * sizeof(float) * static_cast<size_t>(part));
+        A(e).add("b_fed", static_cast<double>(2 * P * sizeof(float) * static_cast<size_t>(part)));
+        A(e).add("training_cpu_ms", t.ms());
+    }
+
     void execute(DE& de, RecoveryMode mode, double ru, const Thresholds& tau, int cand, bool avail) {
         if (de.finalized) return;
+        for (auto& f : de.fails)
+            if (f.owner && !f.fenced && f.t_detect >= 0 && f.node == de.owner) f.assessed = true;
+        auto mark = [&](bool no_cand) {
+            for (auto& f : de.fails)
+                if (f.owner && !f.fenced && f.node == de.owner) (no_cand ? f.blocked_no_cand : f.blocked_guard) = true;
+        };
         switch (mode) {
         case RecoveryMode::Normal:
             return;
@@ -1248,9 +1644,13 @@ struct Simulation::Impl {
             const bool emergency = !avail;
             const bool ok = emergency ? allowEmergency(de.rc, now, B_FAIL, de.deadline)
                                       : allowNonEmergency(de.rc, now, T_COOL_S, B_MAX, de.deadline);
-            if (!ok) return;
+            if (!ok) {
+                mark(false);
+                return;
+            }
             if (cand < 0) {
                 audit.no_candidate++;
+                mark(true);
                 return;
             }
             activation(de, emergency);
@@ -1282,21 +1682,7 @@ struct Simulation::Impl {
                 de.rc.active = false;
                 return;
             }
-            std::vector<int> future;
-            for (int k = 0; k < de.m; ++k)
-                if (de.slotStart(k) >= now + DELEGATION_LEAD_S && de.writer[k] == de.owner) future.push_back(k);
-            if (future.empty()) return;
-            activation(de, false);
-            views[cand].reserved = true;
-            audit.delegations_active++;
-            A(de.e).add("delegations_active", 1);
-            A(de.e).add("migrations", 1);
-            for (int k : future) {
-                de.writer[k] = cand;
-                nodes[cand].ep_assigned[de.e] += static_cast<int64_t>(de.E[k].size());
-            }
-            de.scope_nodes.insert(cand);
-            sendDsp(de, cand, future);
+            delegateActive(de, cand, /*guarded=*/true);
             return;
         }
         }
@@ -1363,7 +1749,7 @@ struct Simulation::Impl {
         for (auto& [s, cnt] : per_sensor) bytes(de.e, "b_rec", 16 + 8 * cnt + kHmacBytes);
         DE* dp = &de;
         at(now + NET_KRM_S, [this, dp, missing]() {
-            if (!cfg.retransmission) return;
+            if (!retransOn()) return;
             for (uint32_t idx : missing) {
                 if (dp->finalized || !dp->generated[idx] || dp->acked[idx] || dp->reg_flag[idx]) continue;
                 sensorSend(*dp, idx, true);
@@ -1411,6 +1797,7 @@ struct Simulation::Impl {
         if (!views[own].available) return;  // handled by failover
         for (int k : slots) {
             de.writer[k] = own;
+            de.writer_changed[k] = 1;
             nodes[own].ep_assigned[de.e] += static_cast<int64_t>(de.E[k].size());
         }
         transferSlots(de, slots, own, nullptr);
@@ -1427,6 +1814,7 @@ struct Simulation::Impl {
         if (d.owner == old) d.owner = cand;
         d.rotate = true;  // fresh key for subsequent epochs
         audit.failovers++;
+        if (cand == de.backup) audit.backup_failovers++;
         for (DE* x : affected) {
             x->gen = d.gen_counter;
             x->owner = cand;
@@ -1436,6 +1824,7 @@ struct Simulation::Impl {
                 if (x->writer[k] == old || !views[x->writer[k]].available) slots.push_back(k);
             for (int k : slots) {
                 x->writer[k] = cand;
+                x->writer_changed[k] = 1;
                 nodes[cand].ep_assigned[x->e] += static_cast<int64_t>(x->E[k].size());
             }
             A(x->e).add("failovers", 1);
@@ -1564,10 +1953,25 @@ struct Simulation::Impl {
                         DE& de = *dp;
                         if (de.finalized) return;
                         routeUpdate(de, slots, cand, "b_rec");
+                        // Sensors apply the new route and retransmit their
+                        // missing envelopes together (tex 1944-1946): every
+                        // report generated before the update reaches them,
+                        // including ones sent to the failed writer while the
+                        // old route was still in force.
                         std::vector<uint32_t> miss;
+                        const double arrival = now + NET_KRM_S;
+                        const bool replica = cfg.recovery == Recovery::Ref37 && cand == de.backup;
                         for (int k : slots)
-                            for (uint32_t idx : de.E[k])
-                                if (!de.reg_flag[idx] && de.rep[idx].t_gen <= now) miss.push_back(idx);
+                            for (uint32_t idx : de.E[k]) {
+                                if (de.reg_flag[idx] || de.rep[idx].t_gen > arrival) continue;
+                                if (replica && de.rep_held[idx]) {
+                                    de.resent[idx] = 1;          // re-included from the replica copy
+                                    admit(de, idx, cand, now);   // local, no sensor traffic
+                                    audit.replica_reincluded++;
+                                } else {
+                                    miss.push_back(idx);
+                                }
+                            }
                         requestRetransmission(de, miss);
                         de.rc.active = false;
                         // Slots already closed are re-checkpointed by the new writer.
@@ -1605,6 +2009,7 @@ struct Simulation::Impl {
                 FailRec f;
                 f.node = j;
                 f.t_fail = now;
+                f.owner = de.owner == j;
                 for (uint32_t idx = 0; idx < de.rep.size(); ++idx)
                     if (de.rep[idx].t_gen <= now) f.target.push_back(idx);
                 f.n_due = static_cast<int64_t>(f.target.size());
@@ -1722,7 +2127,7 @@ struct Simulation::Impl {
         a.sample("c_cp", de.c_cp);
         a.sample("c_rec", c_rec);
         a.sample("j_obs", de.c_cp + de.plan_risk * c_rec);
-        instances.push_back({de.e, de.i, de.m, de.plan_risk, de.c_cp + de.plan_risk * c_rec});
+        instances.push_back({de.e, de.i, de.m, de.plan_risk, de.c_cp + de.plan_risk * c_rec, de.c_cp, c_rec});
         int64_t miss = 0;
         double incl_sum = 0;
         int64_t incl_n = 0;
@@ -1736,7 +2141,29 @@ struct Simulation::Impl {
         a.sample("deadline_miss_ratio", miss / N);
         if (incl_n > 0) a.sample("inclusion_latency_ms", incl_sum / incl_n * 1000.0);
         a.add("included_reports", static_cast<double>(nR));
+        // Every report lost at a crashed writer whose slots were restored
+        // elsewhere must have been resent (tex 1944-1946), unless already
+        // covered by a registered checkpoint.
+        if (retransOn())
+            for (uint32_t idx = 0; idx < de.rep.size(); ++idx) {
+                if (de.lost_at[idx] < 0 || de.resent[idx] || de.reg_flag[idx]) continue;
+                bool restored = false;
+                for (const auto& f : de.fails)
+                    restored |= f.node == de.lost_at[idx] && f.t_restore >= 0 && f.t_restore + NET_KRM_S < de.deadline;
+                if (restored) audit.lost_not_resent++;
+            }
         for (auto& f : de.fails) {
+            if (f.owner) {
+                // Every outage of an owner must end in a fenced failover or in
+                // one of the outcomes the Phase IV guards allow.
+                audit.owner_crashes++;
+                if (f.fenced) audit.owner_crashes_fenced++;
+                else if (f.t_detect < 0) audit.owner_crashes_undetected++;
+                else if (f.blocked_no_cand) audit.owner_crashes_no_candidate++;
+                else if (f.blocked_guard) audit.owner_crashes_guard_blocked++;
+                else if (!f.assessed) audit.owner_crashes_unassessed++;
+                else audit.owner_crashes_unexplained++;
+            }
             const double tt = f.t_target >= 0 ? f.t_target : de.deadline;
             const bool missed = f.t_target < 0;
             a.sample("recovery_latency_ms", (tt - f.t_fail) * 1000.0);
@@ -1823,6 +2250,9 @@ struct Simulation::Impl {
     }
 
     std::vector<EpochMetrics> run() {
+        ModelScope scope(&ctx.cal.model);
+        const OpCounts ops0 = threadOps();
+        const double cpu0 = threadCpuMs();
         setup();
         while (!events.empty()) {
             Event ev = std::move(const_cast<Event&>(events.top()));
@@ -1834,6 +2264,8 @@ struct Simulation::Impl {
         for (int e = 0; e < cfg.num_epochs; ++e)
             if (finalized_count[e] != static_cast<int>(domains.size()))
                 throw std::logic_error("epoch " + std::to_string(e) + " not finalized");
+        audit.modeled_cpu_ms = ctx.cal.model.ms(threadOps() - ops0);
+        audit.measured_cpu_ms = threadCpuMs() - cpu0;
         std::vector<EpochMetrics> out(cfg.num_epochs);
         static const char* kTotals[] = {"b_data", "b_coord", "b_rec", "storage_bytes", "checkpoint_bytes",
                                         "checkpoint_cpu_ms", "fog_cpu_ms", "krm_cpu_ms", "cloud_cpu_ms",
@@ -1866,7 +2298,8 @@ const std::vector<InstanceRecord>& Simulation::instances() const { return impl_-
 // Calibration of the Phase III cost coefficients on a separate development
 // trace (synthetic readings, not the evaluation dataset).
 // ---------------------------------------------------------------------------
-PartitionCosts calibrateCosts(const PaillierKeyPair& kp) {
+PartitionCosts calibrateCosts(const PaillierKeyPair& kp, const CostModel& model) {
+    ModelScope scope(&model);
     PaillierOps ops(kp.pub());
     SigningKey node, cloud, krm;
     const int reps = 200;
@@ -1935,6 +2368,103 @@ PartitionCosts calibrateCosts(const PaillierKeyPair& kp) {
     c.c0 = C0;
     if (!(c.beta_p > 0 && c.beta_c >= 0 && c.beta_s >= 0 && c.beta_rec > 0))
         throw std::logic_error("calibrated costs violate beta_p > 0, beta_rec > 0");
+    return c;
+}
+
+}  // namespace plosha
+
+namespace plosha {
+namespace {
+std::string utcNow() {
+    char buf[32];
+    const std::time_t t = std::time(nullptr);
+    std::tm tm{};
+    gmtime_r(&t, &tm);
+    std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M:%SZ", &tm);
+    return buf;
+}
+std::string hostName() {
+    char buf[256] = {0};
+    if (gethostname(buf, sizeof buf - 1) != 0) return "unknown";
+    return buf;
+}
+}  // namespace
+
+Calibration calibrate(const PaillierKeyPair& kp) {
+    Calibration c;
+    c.model = measureCostModel(kp);
+    c.costs = calibrateCosts(kp, c.model);
+    c.paillier_bits = kp.pub().bits();
+    c.created_utc = utcNow();
+    c.host = hostName();
+    return c;
+}
+
+void writeCalibration(const Calibration& c, const std::string& path) {
+    std::ofstream f(path);
+    if (!f) throw std::runtime_error("cannot write calibration " + path);
+    f.precision(17);
+    f << "# PLOSHA-RMFR calibration (fixed before test evaluation; tex 3874-3878)\n";
+    f << "format 1\n";
+    f << "created_utc " << c.created_utc << "\n";
+    f << "host " << c.host << "\n";
+    f << "paillier_bits " << c.paillier_bits << "\n";
+    for (int i = 0; i < kOpCount; ++i) {
+        f << "call_ms." << opName(i) << " " << c.model.call_ms[i] << "\n";
+        f << "byte_ms." << opName(i) << " " << c.model.byte_ms[i] << "\n";
+    }
+    f << "beta_p " << c.costs.beta_p << "\n";
+    f << "beta_c " << c.costs.beta_c << "\n";
+    f << "beta_s " << c.costs.beta_s << "\n";
+    f << "beta_rec " << c.costs.beta_rec << "\n";
+    f << "c0 " << c.costs.c0 << "\n";
+    if (!f) throw std::runtime_error("cannot write calibration " + path);
+}
+
+Calibration readCalibration(const std::string& path) {
+    std::ifstream f(path);
+    if (!f) throw std::runtime_error("cannot open calibration " + path);
+    std::map<std::string, std::string> kv;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        const size_t sp = line.find(' ');
+        if (sp == std::string::npos) throw std::runtime_error("calibration: malformed line: " + line);
+        if (!kv.emplace(line.substr(0, sp), line.substr(sp + 1)).second)
+            throw std::runtime_error("calibration: duplicate key " + line.substr(0, sp));
+    }
+    auto need = [&](const std::string& k) -> const std::string& {
+        auto it = kv.find(k);
+        if (it == kv.end()) throw std::runtime_error("calibration: missing " + k);
+        return it->second;
+    };
+    auto num = [&](const std::string& k) {
+        size_t used = 0;
+        const double v = std::stod(need(k), &used);
+        if (used != need(k).size() || !std::isfinite(v)) throw std::runtime_error("calibration: bad " + k);
+        return v;
+    };
+    if (need("format") != "1") throw std::runtime_error("calibration: unsupported format");
+    Calibration c;
+    c.created_utc = need("created_utc");
+    c.host = need("host");
+    c.paillier_bits = static_cast<int>(num("paillier_bits"));
+    for (int i = 0; i < kOpCount; ++i) {
+        c.model.call_ms[i] = num(std::string("call_ms.") + opName(i));
+        c.model.byte_ms[i] = num(std::string("byte_ms.") + opName(i));
+    }
+    c.costs.beta_p = num("beta_p");
+    c.costs.beta_c = num("beta_c");
+    c.costs.beta_s = num("beta_s");
+    c.costs.beta_rec = num("beta_rec");
+    c.costs.c0 = num("c0");
+    if (!c.model.valid()) throw std::runtime_error("calibration: invalid cost model");
+    if (!(c.costs.beta_p > 0 && c.costs.beta_c >= 0 && c.costs.beta_s >= 0 && c.costs.beta_rec > 0 &&
+          c.costs.c0 > 0 && c.costs.c0 <= 1))
+        throw std::runtime_error("calibration: beta coefficients out of range");
+    if (c.paillier_bits != PAILLIER_KEY_BITS)
+        throw std::runtime_error("calibration: made for " + std::to_string(c.paillier_bits) +
+                                 "-bit Paillier, prototype uses " + std::to_string(PAILLIER_KEY_BITS));
     return c;
 }
 

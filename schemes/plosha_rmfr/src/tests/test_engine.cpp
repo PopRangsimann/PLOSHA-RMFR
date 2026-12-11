@@ -9,10 +9,13 @@
 #include "assert.hpp"
 
 #include <cmath>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <fstream>
 #include <string>
+#include <thread>
 
 using namespace plosha;
 
@@ -53,6 +56,13 @@ double meanOf(const Result& r, const std::string& k) {
     if (n == 0) throw std::runtime_error("metric never measured: " + k);
     return s / n;
 }
+double sumOrZero(const Result& r, const std::string& k) {  // absent metric counts as 0
+    double s = 0;
+    for (auto& e : r.ep)
+        if (e.has(k)) s += e.get(k);
+    return s;
+}
+double ops_ct_bytes(const PaillierKeyPair& kp) { return static_cast<double>(kp.pub().ciphertextBytes()); }
 RunConfig small(int epochs = 4) {
     RunConfig c;
     c.num_sensors = 500;
@@ -70,7 +80,74 @@ std::string label(const SweepPoint& p, const std::string& k) {
 int main() {
     PaillierKeyPair kp(2048, 256, 16);
     Dataset ds(kDataset);
-    SharedContext ctx{kp, ds, calibrateCosts(kp)};
+    // PLOSHA_TEST_CALIBRATION=<file> replays a calibration (to reproduce a
+    // failure); the calibration used is always saved for that purpose.
+    const char* cal_env = std::getenv("PLOSHA_TEST_CALIBRATION");
+    const Calibration cal = cal_env ? readCalibration(cal_env) : calibrate(kp);
+    writeCalibration(cal, "/tmp/plosha_test_calibration_used.txt");
+    SharedContext ctx{kp, ds, cal};
+
+    TEST_SECTION("Calibration file round-trip and validation");
+    {
+        const std::string path = "/tmp/plosha_test_calibration.txt";
+        writeCalibration(cal, path);
+        const Calibration back = readCalibration(path);
+        bool same = back.costs.beta_p == cal.costs.beta_p && back.costs.beta_c == cal.costs.beta_c &&
+                    back.costs.beta_s == cal.costs.beta_s && back.costs.beta_rec == cal.costs.beta_rec;
+        for (int i = 0; i < kOpCount; ++i)
+            same = same && back.model.call_ms[i] == cal.model.call_ms[i] && back.model.byte_ms[i] == cal.model.byte_ms[i];
+        ASSERT(same, "calibration survives write/read bit-exactly");
+        // Rewrites one entry of the saved file and expects the reader to refuse it.
+        auto refused = [&](const std::string& key, const std::string& value, bool drop) {
+            std::ifstream in(path);
+            std::string line, out;
+            while (std::getline(in, line)) {
+                if (line.rfind(key + " ", 0) == 0) {
+                    if (drop) continue;
+                    line = key + " " + value;
+                }
+                out += line + "\n";
+            }
+            const std::string bad = path + ".bad";
+            std::ofstream(bad) << out;
+            try { readCalibration(bad); } catch (const std::runtime_error&) { return true; }
+            return false;
+        };
+        ASSERT(refused("call_ms.paillier_enc", "0", false), "zero primitive cost is rejected");
+        ASSERT(refused("byte_ms.hmac", "-1e-9", false), "negative per-byte cost is rejected");
+        ASSERT(refused("beta_rec", "0", false), "beta_rec = 0 is rejected");
+        ASSERT(refused("call_ms.sign", "", true), "missing entry is rejected");
+        ASSERT(refused("paillier_bits", "1024", false), "calibration for another key size is rejected");
+        PartitionCosts again = calibrateCosts(kp, cal.model);
+        ASSERT(again.beta_p == cal.costs.beta_p && again.beta_rec == cal.costs.beta_rec,
+               "Phase III betas are a deterministic function of the cost model");
+    }
+
+    TEST_SECTION("Reproducibility: same seed and calibration give identical runs on any thread");
+    {
+        RunConfig c = small(4);
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.failures_per_epoch = 2;
+        c.failure_fraction = 0.5;
+        Result r1 = run(c, ctx, 3);
+        Result r2;
+        std::thread th([&]() { r2 = run(c, ctx, 3); });
+        th.join();
+        bool same = r1.ep.size() == r2.ep.size();
+        int differing = 0;
+        for (size_t e = 0; same && e < r1.ep.size(); ++e)
+            same = r1.ep[e].values.size() == r2.ep[e].values.size();
+        for (size_t e = 0; same && e < r1.ep.size(); ++e)
+            for (const auto& [k, v] : r1.ep[e].values)
+                if (k != "selection_latency_ms" && (!r2.ep[e].has(k) || r2.ep[e].get(k) != v)) differing++;
+        ASSERT(same && differing == 0, "every epoch metric bit-identical (" << differing << " differ)");
+        ASSERT_EQ(r1.audit.reports_admitted, r2.audit.reports_admitted, "same admissions");
+        ASSERT_EQ(r1.audit.failovers, r2.audit.failovers, "same failovers");
+        ASSERT_EQ(r1.audit.modeled_cpu_ms, r2.audit.modeled_cpu_ms, "same modeled CPU");
+        const double ratio = r1.audit.modeled_cpu_ms / r1.audit.measured_cpu_ms;
+        ASSERT(ratio > 0.5 && ratio < 1.25, "cost model accounts for measured CPU (ratio " << ratio << ")");
+    }
 
     TEST_SECTION("Failure-free Full PLOSHA: exact sums, full coverage");
     {
@@ -136,6 +213,138 @@ int main() {
                "detection latency within heartbeat timeout bounds (" << det << " ms)");
         ASSERT(maxOf(r, "b_rec") > 0, "recovery traffic measured");
         ASSERT(r.audit.max_activations_per_domain_epoch <= r.audit.activation_bound, "activation bound holds");
+        ASSERT(r.audit.owner_crashes > 0, "owner outages recorded");
+        ASSERT_EQ(r.audit.owner_crashes,
+                  r.audit.owner_crashes_fenced + r.audit.owner_crashes_undetected + r.audit.owner_crashes_no_candidate +
+                      r.audit.owner_crashes_guard_blocked + r.audit.owner_crashes_unassessed,
+                  "every owner outage has an allowed outcome");
+        ASSERT_EQ(r.audit.owner_crashes_unexplained, 0, "no owner outage left unexplained");
+        ASSERT(r.audit.owner_crashes_fenced >= 4, "owner outages end in a fenced failover");
+        ASSERT_EQ(r.audit.unauthorized_unexplained, 0, "rejected reports only at reassigned slots or crashed nodes");
+    }
+
+    TEST_SECTION("Timing robustness: outage recovery holds for CPU 0.5x-1.3x the calibrated speed");
+    {
+        // A recovery that only works for one particular service time is a
+        // race. Light load, so every scale must still recover every report.
+        for (double scale : {0.5, 0.6, 0.8, 1.2, 1.3}) {
+            Calibration sc = cal;
+            for (int i = 0; i < kOpCount; ++i) {
+                sc.model.call_ms[i] *= scale;
+                sc.model.byte_ms[i] *= scale;
+            }
+            SharedContext sctx{kp, ds, sc};
+            for (bool dmc : {true, false}) {
+                RunConfig c = small(3);
+                c.num_sensors = 1000;
+                c.num_fog_nodes = 10;
+                c.slot_policy = SlotPolicy::Fixed;
+                c.fixed_m = 8;
+                c.dmc = dmc;
+                c.failures_per_epoch = 1;
+                c.failure_fraction = 0.5;
+                Result r = run(c, sctx, 5);
+                ASSERT_EQ(minOf(r, "v_rec"), 1.0,
+                          "all reports recovered at CPU scale " << scale << (dmc ? " with" : " without") << " DMC");
+                ASSERT_EQ(r.audit.owner_crashes_unexplained + r.audit.unauthorized_unexplained, 0,
+                          "outcomes explained at CPU scale " << scale);
+            }
+        }
+    }
+
+    TEST_SECTION("Route-update race: reports lost at a crashed writer are all resent");
+    {
+        // A report generated while the old route is still in force reaches the
+        // crashed writer and must be resent with the route update. The audit
+        // tracks every lost report individually, so the check does not depend
+        // on overload elsewhere.
+        int failovers = 0;
+        int64_t not_resent = 0, rejected = 0, unexplained = 0;
+        for (uint64_t seed = 1; seed <= 16; ++seed) {
+            RunConfig c = small(3);
+            c.num_sensors = 1000;
+            c.num_fog_nodes = 10;
+            c.failures_per_epoch = 2;
+            c.failure_fraction = 0.5;
+            Result r = run(c, ctx, seed);
+            failovers += static_cast<int>(r.audit.failovers);
+            not_resent += r.audit.lost_not_resent;
+            rejected += r.audit.unauthorized_reports;
+            unexplained += r.audit.unauthorized_unexplained;
+        }
+        ASSERT(rejected > 0, "rejections at restarted or reassigned writers exercised (" << rejected << ")");
+        ASSERT_EQ(unexplained, 0, "every rejected report is at a restarted node or a reassigned slot");
+        ASSERT(failovers >= 60, "enough failovers exercised (" << failovers << ")");
+        ASSERT_EQ(not_resent, 0, "every report lost at a crashed writer was resent (route-update race)");
+    }
+
+    TEST_SECTION("Delegation under burst and degraded nodes");
+    {
+        RunConfig c = small(6);
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.burst_from_epoch = 2;
+        c.burst_multiplier = 1.5;
+        c.degrade_from_epoch = 3;
+        c.degrade_node_fraction = 0.2;
+        c.degrade_speed_multiplier = 0.25;
+        Result r = run(c, ctx, 2);
+        ASSERT(r.audit.delegations_active + r.audit.delegations_standby > 0, "degraded owners delegate");
+        ASSERT_EQ(r.audit.unauthorized_unexplained, 0, "rejections only at reassigned slots (delegation)");
+        ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "E_sum = 0 with delegated slots");
+    }
+
+    TEST_SECTION("External baselines inside the common engine");
+    {
+        // Ref. [24]: native Paillier + ECDSA report, exact sum, no sensor buffer.
+        RunConfig c = small(3);
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = 1;
+        c.dmc = false;
+        c.recovery = Recovery::Ref24;
+        Result r = run(c, ctx);
+        const double env24 = 28 + ops_ct_bytes(kp) + kSigBytes;
+        ASSERT_NEAR(meanOf(r, "b_data"), 500.0 * 2 * env24, 1e-6, "Ref24 report = a_rid + Paillier ciphertext + signature");
+        ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "Ref24 E_sum = 0 (aggregated under Paillier as received)");
+        ASSERT_EQ(r.audit.reports_admitted, r.audit.reports_expected, "Ref24 failure-free: every report admitted");
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.failures_per_epoch = 1;
+        c.retransmission = true;  // Ref24 has no buffer: the flag must not resend
+        Result r24 = run(c, ctx);
+        ASSERT(minOf(r24, "v_rec") < 1.0, "Ref24 loses the crashed edge's reports even with retransmission on");
+        // Ref. [37]: passive replica, re-inclusion after failover.
+        c.recovery = Recovery::Ref37;
+        Result r37 = run(c, ctx);
+        ASSERT(sumOrZero(r37, "b_rep") > 0, "Ref37 replicates report envelopes");
+        ASSERT(r37.audit.backup_failovers > 0, "Ref37 fails over to the replica");
+        ASSERT(r37.audit.replica_reincluded > 0, "Ref37 re-includes replicated reports without sensor traffic");
+        ASSERT_EQ(r37.audit.nonzero_sum_errors, 0, "Ref37 E_sum = 0");
+        // Ref. [38]: standby sync every 5 s, failover to the standby.
+        c.recovery = Recovery::Ref38;
+        c.fixed_m = REF38_SYNC_SLOTS;
+        c.dmc = true;
+        Result r38 = run(c, ctx);
+        ASSERT(sumOrZero(r38, "b_mig") > 0, "Ref38 standby sync traffic measured");
+        ASSERT(r38.audit.backup_failovers > 0, "Ref38 fails over to the standby");
+        ASSERT_EQ(r38.audit.nonzero_sum_errors, 0, "Ref38 E_sum = 0");
+        // Ref. [22]: FedDQN scheduler, deterministic and federated.
+        RunConfig d = small(6);
+        d.num_sensors = 1000;
+        d.num_fog_nodes = 10;
+        d.burst_from_epoch = 2;
+        d.burst_multiplier = 1.5;
+        d.scheduler = Scheduler::Ref22;
+        Result a1 = run(d, ctx, 4), a2 = run(d, ctx, 4);
+        ASSERT(sumOrZero(a1, "b_fed") > 0, "Ref22 federated averaging traffic measured");
+        ASSERT_EQ(a1.audit.delegations_active, a2.audit.delegations_active, "Ref22 decisions reproducible");
+        ASSERT_EQ(meanOf(a1, "workload_imbalance"), meanOf(a2, "workload_imbalance"), "Ref22 outcome reproducible");
+        for (Scheduler s : {Scheduler::Ref37, Scheduler::Ref38}) {
+            d.scheduler = s;
+            Result b = run(d, ctx, 4);
+            ASSERT_EQ(b.audit.nonzero_sum_errors + b.audit.unauthorized_unexplained, 0,
+                      "baseline scheduler keeps exact sums and authorized writers");
+        }
     }
 
     TEST_SECTION("Node outage without DMC: nothing durable before epoch close");
@@ -192,6 +401,32 @@ int main() {
         ASSERT_EQ(ra.audit.reports_expected, rb.audit.reports_expected, "identical expected reports");
         Result rc = run(a, ctx, 10);
         ASSERT_EQ(rc.audit.reports_expected, ra.audit.reports_expected, "seed changes phases, not counts");
+    }
+
+    TEST_SECTION("Exp4 empirical oracle (tex 4214-4245)");
+    {
+        // Policy chose m* = 6 with Risk 0.5. Its own trajectory is not used:
+        // every m is costed on the fixed-m records with the policy's Risk.
+        InstanceRecord pol{3, 1, 6, 0.5, /*j_obs*/ 1.0, 0.5, 1.0};
+        std::vector<InstanceRecord> fixed;
+        for (int m = 1; m <= M_MAX; ++m) {
+            // C^cp = m, C^rec = 32/m: J(m) = m + 0.5 * 32/m = m + 16/m, min at m = 4.
+            // Each record's own Risk (0.9) would put the minimum elsewhere.
+            InstanceRecord f{3, 1, m, /*own risk*/ 0.9, 0, static_cast<double>(m), 32.0 / m};
+            fixed.push_back(f);
+        }
+        int om = -1;
+        const double g = empiricalGap(pol, fixed, &om);
+        const double j6 = 6 + 16.0 / 6, j4 = 4 + 16.0 / 4;
+        ASSERT_EQ(om, 4, "oracle picks argmin over m in [1, 16] with the policy's Risk");
+        ASSERT_NEAR(g, (j6 - j4) / j4, 1e-12, "G_opt = (J(m*) - J(oracle)) / J(oracle) on the fixed-m records");
+        InstanceRecord at_oracle = pol;
+        at_oracle.m = 4;
+        ASSERT_EQ(empiricalGap(at_oracle, fixed, nullptr), 0.0, "G_opt = 0 when m* is the oracle");
+        bool threw = false;
+        try { empiricalGap(pol, std::vector<InstanceRecord>(fixed.begin(), fixed.end() - 1), nullptr); }
+        catch (const std::runtime_error&) { threw = true; }
+        ASSERT(threw, "oracle refuses a sweep missing some m");
     }
 
     TEST_SECTION("Results writer refuses unmeasured columns");
@@ -255,7 +490,11 @@ int main() {
             ASSERT(p.cfg.degrade_from_epoch == 21 && p.cfg.degrade_node_fraction == 0.2, "Exp2 20% degraded from 21");
         }
         ASSERT(*fog.begin() == 5 && *fog.rbegin() == 100, "Exp2 nodes 5-100");
-        ASSERT_EQ(p2.size(), fog.size() * 3, "Exp2 PLOSHA, Reactive, NoRisk");
+        ASSERT_EQ(p2.size(), fog.size() * 6, "Exp2 PLOSHA, Reactive, NoRisk, Ref22, Ref37, Ref38");
+        std::set<Scheduler> sch;
+        for (auto& p : p2) sch.insert(p.cfg.scheduler);
+        ASSERT(sch.count(Scheduler::Ref22) && sch.count(Scheduler::Ref37) && sch.count(Scheduler::Ref38),
+               "Exp2 includes the scheduling baselines of [22], [37], [38]");
         // Exp3
         auto p3 = experimentPoints(3, o);
         std::set<int> fails;
@@ -272,8 +511,11 @@ int main() {
             }
         }
         ASSERT(*fails.begin() == 1 && *fails.rbegin() == 10 && fails.size() == 10, "Exp3 1-10 failures (2-20%)");
-        ASSERT_EQ(a3, 10 * 3 * 2, "Exp3 A: 10 x 3 variants x retransmission on/off");
-        ASSERT_EQ(b3, 3 * 3 * 2, "Exp3 B: 3 timings x 3 variants x retransmission on/off");
+        ASSERT_EQ(a3, 10 * 6 * 2, "Exp3 A: 10 x (3 variants + Ref24/37/38) x retransmission on/off");
+        ASSERT_EQ(b3, 3 * 6 * 2, "Exp3 B: 3 timings x 6 schemes x retransmission on/off");
+        std::set<Recovery> rec;
+        for (auto& p : p3) rec.insert(p.cfg.recovery);
+        ASSERT_EQ(rec.size(), static_cast<size_t>(4), "Exp3 includes the recovery baselines of [24], [37], [38]");
         // Exp4
         auto p4 = experimentPoints(4, o);
         std::set<std::string> conds;
@@ -297,7 +539,7 @@ int main() {
         for (auto& p : p6)
             ASSERT(p.cfg.num_sensors == 5000 && p.cfg.num_fog_nodes == 50 && p.cfg.disruption_fraction > 0,
                    "Exp6 5000/50 with disruptions");
-        ASSERT_EQ(p6.size(), static_cast<size_t>(30), "Exp6 3 variants x 10 failure ratios");
+        ASSERT_EQ(p6.size(), static_cast<size_t>(60), "Exp6 (3 variants + Ref24/37/38) x 10 failure ratios");
         // Variant filter
         CliOptions f = o;
         f.variant = "full_plosha";

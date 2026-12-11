@@ -35,6 +35,11 @@ std::string experimentDir(int experiment);
 // Runs experiment 1-6. Throws on any failed hard check.
 void runExperiment(int experiment, const CliOptions& opt, const SharedContext& ctx);
 
+// Exp4 empirical optimality gap G_opt of one instance (tex 4214-4245):
+// policy = the adaptive / risk-only record (m*, Risk_i(t)); fixed = the same
+// instance under every fixed m in [1, m_max]. Throws if G_opt < 0.
+double empiricalGap(const InstanceRecord& policy, const std::vector<InstanceRecord>& fixed, int* oracle_m);
+
 // Seed of independent run r; identical across variants (matched traces).
 uint64_t runSeed(int r);
 

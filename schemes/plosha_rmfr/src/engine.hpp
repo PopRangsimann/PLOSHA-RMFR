@@ -2,9 +2,10 @@
 #define PLOSHA_ENGINE_HPP
 
 // Discrete-event simulation of one PLOSHA-RMFR run (paper Phases I-V).
-// Every cryptographic operation is executed for real; its measured thread
-// CPU time, divided by the executing node's relative speed, is the service
-// time on the simulated clock. Network delays come from config.hpp.
+// Every cryptographic operation is executed for real. Its service time on the
+// simulated clock is the calibrated cost of the primitives it executed
+// (CostModel), divided by the executing node's relative speed, so a run is
+// reproducible from (seed, calibration). Network delays come from config.hpp.
 
 #include "config.hpp"
 #include "crypto.hpp"
@@ -32,15 +33,28 @@ private:
     std::vector<uint32_t> values_;
 };
 
+// Calibration fixed before test evaluation (tex 3874-3878): per-primitive
+// CPU costs and the Phase III coefficients derived from them on a separate
+// development trace. Written once per platform and reused by every
+// experiment, so all runs of all experiments share the same cost model.
+struct Calibration {
+    CostModel model;
+    PartitionCosts costs{};
+    int paillier_bits = 0;
+    std::string created_utc, host;
+};
+Calibration calibrate(const PaillierKeyPair& kp);
+void writeCalibration(const Calibration& c, const std::string& path);
+Calibration readCalibration(const std::string& path);  // throws if invalid
+// beta_p, beta_c, beta_s, beta_rec from the cost model (development trace).
+PartitionCosts calibrateCosts(const PaillierKeyPair& kp, const CostModel& model);
+
 // Process-wide, read-only inputs shared by all runs.
 struct SharedContext {
     const PaillierKeyPair& paillier;
     const Dataset& dataset;
-    PartitionCosts costs;  // calibrated before evaluation (tex 3874-3878)
+    Calibration cal;
 };
-
-// Measures beta_p, beta_c, beta_s, beta_rec on a separate development trace.
-PartitionCosts calibrateCosts(const PaillierKeyPair& kp);
 
 // Diagnostic counters a run exposes for verification tests.
 struct RunAudit {
@@ -67,12 +81,23 @@ struct RunAudit {
     int64_t no_candidate = 0;          // recovery pending: no eligible candidate
     int64_t gen_violations = 0;        // checkpoint registered under a stale generation
     int64_t sum_checks_complete = 0;   // E_sum checks under full expected coverage
+    int64_t unauthorized_unexplained = 0;
+    int64_t lost_not_resent = 0;
+    int64_t replica_reincluded = 0;
+    int64_t backup_failovers = 0;      // Ref. [37]/[38]: failovers to the designated replica/standby    // Ref. [37]: reports re-included from the replica       // lost at a crashed writer, slot restored, never resent  // rejected at a slot whose writer never changed
+    // Outcome of every outage of a domain-epoch owner (sum = owner_crashes).
+    int64_t owner_crashes = 0, owner_crashes_fenced = 0, owner_crashes_undetected = 0,
+            owner_crashes_no_candidate = 0, owner_crashes_guard_blocked = 0,
+            owner_crashes_unassessed = 0, owner_crashes_unexplained = 0;
+    double modeled_cpu_ms = 0;         // CPU charged to the simulated clock (cost model)
+    double measured_cpu_ms = 0;        // thread CPU actually spent in crypto-bearing work
 };
 
 // Per domain-epoch partitioning record (Exp4 empirical oracle).
 struct InstanceRecord {
     int epoch = 0, domain = 0, m = 0;
     double risk = 0, j_obs = 0;
+    double c_cp = 0, c_rec = 0;  // measured C^cp(m), C^rec(m) of this instance
 };
 
 class Simulation {

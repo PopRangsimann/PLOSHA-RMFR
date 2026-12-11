@@ -20,8 +20,10 @@ DATASET_PATH="$ROOT_DIR/dataset/plosha_dataset.csv"
 echo "[1/5] Running PLOSHA-RMFR (Ours) — Native mode..."
 cd "$ROOT_DIR/schemes/plosha_rmfr/src"
 make clean && make
+./plosha_rmfr --calibrate "$ROOT_DIR/schemes/plosha_rmfr/calibration_native.txt"
 ./plosha_rmfr --experiment all --epochs 30 \
-  --dataset "$DATASET_PATH" --output "$ROOT_DIR/schemes/plosha_rmfr"
+  --dataset "$DATASET_PATH" --calibration "$ROOT_DIR/schemes/plosha_rmfr/calibration_native.txt" \
+  --output "$ROOT_DIR/schemes/plosha_rmfr"
 echo "PLOSHA-RMFR (Native) completed."
 echo ""
 

@@ -8,7 +8,10 @@
 #include <openssl/sha.h>
 #include <openssl/x509.h>
 
+#include <algorithm>
+#include <cmath>
 #include <ctime>
+#include <functional>
 #include <mutex>
 #include <stdexcept>
 #include <unordered_set>
@@ -21,7 +24,52 @@ double threadCpuMs() {
     return ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
 }
 
+namespace {
+thread_local OpCounts g_ops;
+inline void count(Op op, size_t bytes = 0) {
+    g_ops.calls[op]++;
+    g_ops.bytes[op] += bytes;
+}
+}  // namespace
+
+const char* opName(int op) {
+    static const char* names[kOpCount] = {"paillier_enc", "paillier_mul", "paillier_dec",
+                                          "aead_enc",     "aead_dec",     "hmac",
+                                          "sha256",       "sign",         "verify",
+                                          "keygen",       "random"};
+    if (op < 0 || op >= kOpCount) throw std::out_of_range("op");
+    return names[op];
+}
+OpCounts OpCounts::operator-(const OpCounts& o) const {
+    OpCounts d;
+    for (int i = 0; i < kOpCount; ++i) {
+        d.calls[i] = calls[i] - o.calls[i];
+        d.bytes[i] = bytes[i] - o.bytes[i];
+    }
+    return d;
+}
+uint64_t OpCounts::totalCalls() const {
+    uint64_t s = 0;
+    for (int i = 0; i < kOpCount; ++i) s += calls[i];
+    return s;
+}
+const OpCounts& threadOps() { return g_ops; }
+double CostModel::ms(const OpCounts& d) const {
+    double s = 0;
+    for (int i = 0; i < kOpCount; ++i)
+        s += d.calls[i] * call_ms[i] + d.bytes[i] * byte_ms[i];
+    return s;
+}
+bool CostModel::valid() const {
+    for (int i = 0; i < kOpCount; ++i)
+        if (!(call_ms[i] > 0) || !(byte_ms[i] >= 0) || !std::isfinite(call_ms[i]) ||
+            !std::isfinite(byte_ms[i]))
+            return false;
+    return true;
+}
+
 std::array<uint8_t, 32> sha256(const Bytes& data) {
+    count(kOpSha256, data.size());
     std::array<uint8_t, 32> out{};
     if (!SHA256(data.data(), data.size(), out.data()))
         throw std::runtime_error("SHA256 failed");
@@ -29,6 +77,7 @@ std::array<uint8_t, 32> sha256(const Bytes& data) {
 }
 
 Bytes randomBytes(size_t n) {
+    count(kOpRandom, n);
     Bytes b(n);
     if (n && RAND_bytes(b.data(), static_cast<int>(n)) != 1)
         throw std::runtime_error("RAND_bytes failed");
@@ -117,6 +166,7 @@ PaillierKeyPair::PaillierKeyPair(int bits, int pool_size, int bpv_k) {
 }
 
 uint64_t PaillierKeyPair::decrypt(const BIGNUM* c) const {
+    count(kOpPaillierDec);
     CtxGuard g;
     auto part = [&](const BIGNUM* pr, const BIGNUM* pr2, const BIGNUM* h) {
         BnPtr e = bnNew(), x = bnNew(), m = bnNew();
@@ -158,6 +208,7 @@ BnPtr PaillierOps::identity() const {
 }
 
 BnPtr PaillierOps::encrypt(uint64_t m) {
+    count(kOpPaillierEnc);
     // (1 + n)^m = 1 + m n  (mod n^2)
     BnPtr c = bnNew(), mm = bnNew();
     check(BN_set_word(mm.get(), m), "set m");
@@ -186,6 +237,7 @@ BnPtr PaillierOps::encrypt(uint64_t m) {
 }
 
 void PaillierOps::mulInto(BIGNUM* acc, const BIGNUM* c) {
+    count(kOpPaillierMul);
     check(BN_mod_mul(acc, acc, c, pub_.n2(), ctx_), "aggregate");
 }
 
@@ -202,6 +254,7 @@ std::array<uint8_t, kNonceBytes> makeNonce(uint32_t prefix, uint64_t counter) {
 Bytes aeadEncrypt(const Bytes& key, const std::array<uint8_t, kNonceBytes>& nonce,
                   const Bytes& aad, const Bytes& pt) {
     if (key.size() != 32) throw std::invalid_argument("AES-256 key must be 32 bytes");
+    count(kOpAeadEnc, aad.size() + pt.size());
     EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
     if (!ctx) throw std::bad_alloc();
     Bytes out(pt.size() + kGcmTagBytes);
@@ -221,6 +274,7 @@ Bytes aeadEncrypt(const Bytes& key, const std::array<uint8_t, kNonceBytes>& nonc
 
 bool aeadDecrypt(const Bytes& key, const std::array<uint8_t, kNonceBytes>& nonce,
                  const Bytes& aad, const Bytes& ct, Bytes& pt) {
+    count(kOpAeadDec, aad.size() + ct.size());
     if (key.size() != 32 || ct.size() < kGcmTagBytes) return false;
     const size_t n = ct.size() - kGcmTagBytes;
     EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
@@ -242,6 +296,7 @@ bool aeadDecrypt(const Bytes& key, const std::array<uint8_t, kNonceBytes>& nonce
 }
 
 std::array<uint8_t, kHmacBytes> hmacSha256(const Bytes& key, const Bytes& msg) {
+    count(kOpHmac, msg.size());
     std::array<uint8_t, kHmacBytes> out{};
     unsigned int len = 0;
     if (!HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()), msg.data(),
@@ -258,22 +313,33 @@ bool constantTimeEqual(const uint8_t* a, const uint8_t* b, size_t n) {
 // ECDSA
 // ---------------------------------------------------------------------------
 SigningKey::SigningKey() {
+    count(kOpKeyGen);
     pkey_ = EVP_EC_gen("P-256");
     if (!pkey_) throw std::runtime_error("EC keygen failed");
 }
 SigningKey::~SigningKey() { EVP_PKEY_free(pkey_); }
 
 Bytes SigningKey::sign(const Bytes& msg) const {
+    count(kOpSign, msg.size());
     EVP_MD_CTX* md = EVP_MD_CTX_new();
     if (!md) throw std::bad_alloc();
     size_t len = 0;
     int ok = EVP_DigestSignInit(md, nullptr, EVP_sha256(), nullptr, pkey_) == 1 &&
              EVP_DigestSign(md, nullptr, &len, msg.data(), msg.size()) == 1;
-    Bytes sig(len);
-    ok = ok && EVP_DigestSign(md, sig.data(), &len, msg.data(), msg.size()) == 1;
+    Bytes der(len);
+    ok = ok && EVP_DigestSign(md, der.data(), &len, msg.data(), msg.size()) == 1;
     EVP_MD_CTX_free(md);
     if (!ok) throw std::runtime_error("ECDSA sign failed");
-    sig.resize(len);
+    // Fixed-length r || s (IEEE P1363), so message sizes do not depend on
+    // the random nonce of the signature (DER length varies by 1-2 bytes).
+    const unsigned char* p = der.data();
+    ECDSA_SIG* es = d2i_ECDSA_SIG(nullptr, &p, static_cast<long>(len));
+    if (!es) throw std::runtime_error("ECDSA DER decode failed");
+    Bytes sig(kSigBytes);
+    const bool okr = BN_bn2binpad(ECDSA_SIG_get0_r(es), sig.data(), 32) == 32 &&
+                     BN_bn2binpad(ECDSA_SIG_get0_s(es), sig.data() + 32, 32) == 32;
+    ECDSA_SIG_free(es);
+    if (!okr) throw std::runtime_error("ECDSA signature encoding failed");
     return sig;
 }
 
@@ -287,16 +353,43 @@ Bytes SigningKey::publicKeyDER() const {
 }
 
 bool verifySignature(EVP_PKEY* pub, const Bytes& msg, const Bytes& sig) {
+    count(kOpVerify, msg.size());
+    if (sig.size() != kSigBytes) return false;
+    ECDSA_SIG* es = ECDSA_SIG_new();
+    if (!es) throw std::bad_alloc();
+    BIGNUM* r = BN_bin2bn(sig.data(), 32, nullptr);
+    BIGNUM* s = BN_bin2bn(sig.data() + 32, 32, nullptr);
+    if (!r || !s || ECDSA_SIG_set0(es, r, s) != 1) {
+        BN_free(r);
+        BN_free(s);
+        ECDSA_SIG_free(es);
+        throw std::bad_alloc();
+    }
+    unsigned char* der = nullptr;
+    const int dlen = i2d_ECDSA_SIG(es, &der);
+    ECDSA_SIG_free(es);
+    if (dlen <= 0) return false;
     EVP_MD_CTX* md = EVP_MD_CTX_new();
-    if (!md) throw std::bad_alloc();
+    if (!md) {
+        OPENSSL_free(der);
+        throw std::bad_alloc();
+    }
     bool ok = EVP_DigestVerifyInit(md, nullptr, EVP_sha256(), nullptr, pub) == 1 &&
-              EVP_DigestVerify(md, sig.data(), sig.size(), msg.data(), msg.size()) == 1;
+              EVP_DigestVerify(md, der, static_cast<size_t>(dlen), msg.data(), msg.size()) == 1;
     EVP_MD_CTX_free(md);
+    OPENSSL_free(der);
     return ok;
 }
 
 const SigningKey& attestationKey() {
-    static SigningKey key;
+    // Process setup, not work of whichever run first asks for it: its keygen
+    // is excluded from the operation counters (runs stay reproducible).
+    static const SigningKey& key = [] () -> const SigningKey& {
+        const OpCounts saved = g_ops;
+        static SigningKey k;
+        g_ops = saved;
+        return k;
+    }();
     return key;
 }
 
@@ -324,3 +417,77 @@ void putBn(Bytes& b, const BIGNUM* v, size_t width) {
 }
 
 } // namespace plosha
+
+namespace plosha {
+namespace {
+double medianOf(std::vector<double> v) {
+    std::sort(v.begin(), v.end());
+    const size_t n = v.size();
+    return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+}
+// Median CPU ms of one call of fn over reps repetitions (after warm-up).
+double timeOp(int reps, const std::function<void()>& fn) {
+    for (int i = 0; i < 3; ++i) fn();
+    std::vector<double> t;
+    t.reserve(reps);
+    for (int i = 0; i < reps; ++i) {
+        const double t0 = threadCpuMs();
+        fn();
+        t.push_back(threadCpuMs() - t0);
+    }
+    return medianOf(t);
+}
+}  // namespace
+
+CostModel measureCostModel(const PaillierKeyPair& kp) {
+    // Batches of B calls per sample so that sub-microsecond operations are
+    // above the clock resolution.
+    constexpr int B = 64;
+    constexpr size_t kSmall = 64, kLarge = 16384;
+    CostModel m;
+    PaillierOps ops(kp.pub());
+    BnPtr acc = ops.identity();
+    BnPtr c = ops.encrypt(12345);
+    m.call_ms[kOpPaillierEnc] = timeOp(100, [&] { for (int i = 0; i < 4; ++i) ops.encrypt(777); }) / 4;
+    m.call_ms[kOpPaillierMul] = timeOp(100, [&] { for (int i = 0; i < B; ++i) ops.mulInto(acc.get(), c.get()); }) / B;
+    m.call_ms[kOpPaillierDec] = timeOp(40, [&] { (void)kp.decrypt(c.get()); });
+    m.call_ms[kOpKeyGen] = timeOp(40, [&] { SigningKey k; });
+    m.call_ms[kOpRandom] = timeOp(100, [&] { for (int i = 0; i < B; ++i) randomBytes(32); }) / B;
+    const Bytes key = randomBytes(32);
+    const auto nonce = makeNonce(1, 1);
+    // Linear fit cost(bytes) = call + byte * bytes from two message sizes.
+    auto fit = [&](Op op, const std::function<void(const Bytes&)>& fn, int batch) {
+        const Bytes small(kSmall, 0x5a), large(kLarge, 0xa5);
+        const double ts = timeOp(100, [&] { for (int i = 0; i < batch; ++i) fn(small); }) / batch;
+        const double tl = timeOp(100, [&] { for (int i = 0; i < batch; ++i) fn(large); }) / batch;
+        m.byte_ms[op] = std::max(0.0, (tl - ts) / static_cast<double>(kLarge - kSmall));
+        m.call_ms[op] = std::max(ts - m.byte_ms[op] * kSmall, 1e-6);
+    };
+    fit(kOpAeadEnc, [&](const Bytes& b) { aeadEncrypt(key, nonce, {}, b); }, 16);
+    {
+        const Bytes small(kSmall, 0x5a), large(kLarge, 0xa5);
+        const Bytes cs = aeadEncrypt(key, nonce, {}, small), cl = aeadEncrypt(key, nonce, {}, large);
+        Bytes pt;
+        const double ts = timeOp(100, [&] { for (int i = 0; i < 16; ++i) aeadDecrypt(key, nonce, {}, cs, pt); }) / 16;
+        const double tl = timeOp(100, [&] { for (int i = 0; i < 16; ++i) aeadDecrypt(key, nonce, {}, cl, pt); }) / 16;
+        const double nb = static_cast<double>(cl.size() - cs.size());
+        m.byte_ms[kOpAeadDec] = std::max(0.0, (tl - ts) / nb);
+        m.call_ms[kOpAeadDec] = std::max(ts - m.byte_ms[kOpAeadDec] * cs.size(), 1e-6);
+    }
+    fit(kOpHmac, [&](const Bytes& b) { hmacSha256(key, b); }, 16);
+    fit(kOpSha256, [&](const Bytes& b) { sha256(b); }, 16);
+    SigningKey sk;
+    fit(kOpSign, [&](const Bytes& b) { sk.sign(b); }, 1);
+    const Bytes ss = sk.sign(Bytes(kSmall, 0x5a)), sl = sk.sign(Bytes(kLarge, 0xa5));
+    {
+        const Bytes small(kSmall, 0x5a), large(kLarge, 0xa5);
+        const double ts = timeOp(100, [&] { (void)verifySignature(sk.pkey(), small, ss); });
+        const double tl = timeOp(100, [&] { (void)verifySignature(sk.pkey(), large, sl); });
+        m.byte_ms[kOpVerify] = std::max(0.0, (tl - ts) / static_cast<double>(kLarge - kSmall));
+        m.call_ms[kOpVerify] = std::max(ts - m.byte_ms[kOpVerify] * kSmall, 1e-6);
+    }
+    if (!m.valid()) throw std::runtime_error("cost model calibration produced invalid costs");
+    return m;
+}
+
+}  // namespace plosha

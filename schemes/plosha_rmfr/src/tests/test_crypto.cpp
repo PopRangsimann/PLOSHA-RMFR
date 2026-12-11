@@ -105,6 +105,21 @@ int main() {
         ASSERT(!verifySignature(k.pkey(), m2, sig), "modified message rejected");
         SigningKey other;
         ASSERT(!verifySignature(other.pkey(), msg, sig), "other key rejected");
+        bool fixed = true;
+        for (int i = 0; i < 200; ++i) fixed = fixed && k.sign(msg).size() == kSigBytes;
+        ASSERT(fixed, "200 signatures are all 64 bytes (r || s, independent of the nonce)");
+        Bytes bad = sig;
+        bad[63] ^= 1;
+        ASSERT(!verifySignature(k.pkey(), msg, bad), "flipped bit in s rejected");
+        ASSERT(!verifySignature(k.pkey(), msg, Bytes(sig.begin(), sig.end() - 1)), "truncated signature rejected");
+        // Operation counters (they drive the simulated clock).
+        const OpCounts o0 = threadOps();
+        (void)k.sign(msg);
+        (void)verifySignature(k.pkey(), msg, sig);
+        const OpCounts d = threadOps() - o0;
+        ASSERT(d.calls[kOpSign] == 1 && d.calls[kOpVerify] == 1 && d.bytes[kOpSign] == msg.size(),
+               "sign/verify counted once each, with message bytes");
+        ASSERT_EQ(d.totalCalls(), static_cast<uint64_t>(2), "nothing else counted");
         Bytes cert = attestationKey().sign(k.publicKeyDER());
         ASSERT(verifySignature(attestationKey().pkey(), k.publicKeyDER(), cert), "node key certified by attestation key");
         ASSERT(!attestationKeyDER().empty(), "attestation key DER exported for TEE binding");

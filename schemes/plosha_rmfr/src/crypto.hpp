@@ -26,6 +26,39 @@ using Bytes = std::vector<uint8_t>;
 // CPU time of the calling thread, in milliseconds.
 double threadCpuMs();
 
+// ---------------------------------------------------------------------------
+// Operation counting and the calibrated cost model
+// ---------------------------------------------------------------------------
+// Every primitive below increments a per-thread counter (calls and processed
+// bytes). A CostModel, measured once before evaluation, turns a difference of
+// counters into CPU milliseconds. The simulator charges service time from the
+// model, so a run's simulated clock depends only on its seed and the
+// calibration file, not on scheduling noise of the host.
+enum Op : int {
+    kOpPaillierEnc = 0, kOpPaillierMul, kOpPaillierDec, kOpAeadEnc, kOpAeadDec,
+    kOpHmac, kOpSha256, kOpSign, kOpVerify, kOpKeyGen, kOpRandom, kOpCount
+};
+const char* opName(int op);
+
+struct OpCounts {
+    uint64_t calls[kOpCount] = {};
+    uint64_t bytes[kOpCount] = {};
+    OpCounts operator-(const OpCounts& o) const;
+    uint64_t totalCalls() const;
+};
+// Counters of the calling thread (monotone).
+const OpCounts& threadOps();
+
+struct CostModel {
+    double call_ms[kOpCount] = {};  // fixed cost per call
+    double byte_ms[kOpCount] = {};  // marginal cost per processed byte
+    double ms(const OpCounts& delta) const;
+    bool valid() const;             // every call cost > 0, byte costs >= 0
+};
+
+// Times each primitive (medians over repetitions, linear fit in message size).
+CostModel measureCostModel(const class PaillierKeyPair& kp);
+
 // SHA-256 of data.
 std::array<uint8_t, 32> sha256(const Bytes& data);
 
@@ -122,13 +155,15 @@ bool constantTimeEqual(const uint8_t* a, const uint8_t* b, size_t n);
 // ---------------------------------------------------------------------------
 // ECDSA P-256
 // ---------------------------------------------------------------------------
+constexpr size_t kSigBytes = 64;  // P-256 signature, IEEE P1363 r || s
+
 class SigningKey {
 public:
     SigningKey();  // fresh P-256 key
     ~SigningKey();
     SigningKey(const SigningKey&) = delete;
     SigningKey& operator=(const SigningKey&) = delete;
-    Bytes sign(const Bytes& msg) const;  // DER signature over SHA-256(msg)
+    Bytes sign(const Bytes& msg) const;  // r || s (64 bytes) over SHA-256(msg)
     Bytes publicKeyDER() const;
     EVP_PKEY* pkey() const { return pkey_; }
 

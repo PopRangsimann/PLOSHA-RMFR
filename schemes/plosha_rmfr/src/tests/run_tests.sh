@@ -86,6 +86,9 @@ if [ "$MODE" != "--sgx-only" ]; then
 
     run_test "T11: Planted faults are detected (no false positives)" \
         "bash test_planted_faults.sh"
+
+    run_test "T12: Same seed and calibration give identical result files on 1 or 3 threads" \
+        "bash test_reproducible_outputs.sh"
 fi
 
 # ---------------------------------------------------------
