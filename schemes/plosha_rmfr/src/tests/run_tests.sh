@@ -1,8 +1,9 @@
 #!/bin/bash
 # Run every claim-verification test and write a timestamped evidence log.
-# Usage: bash run_tests.sh [--sgx-only | --no-sgx]
+# Usage: bash run_tests.sh [--sgx-only | --no-sgx | --snp-only]
 #   --no-sgx   skip T1+T6 (need benchmark output) and T7/T8 (need SGX)
 #   --sgx-only run only T1+T6 and T8 (after benchmark has finished)
+#   --snp-only run only T1+T6 (sev-snp) and T8-SNP (after run_benchmark_snp.sh)
 #   (default)  run all tests
 set -euo pipefail
 
@@ -59,9 +60,8 @@ cd "$TESTS_DIR"
 # ---------------------------------------------------------
 # T2–T5: C++ unit tests (always run, no SGX needed)
 # ---------------------------------------------------------
-if [ "$MODE" != "--sgx-only" ]; then
-    run_test "T2: Paper equations (Phase II-V) vs hand-computed values" \
-        "make -s all && ./test_equations"
+if [ "$MODE" != "--sgx-only" ] && [ "$MODE" != "--snp-only" ]; then
+    run_test "T2: Paper equations (Phase II-V) vs hand-computed values"         "make -s all && ./test_equations"
 
     run_test "T3: Cryptographic layer (Paillier, AES-GCM, HMAC, ECDSA)" \
         "./test_crypto"
@@ -69,17 +69,19 @@ if [ "$MODE" != "--sgx-only" ]; then
     run_test "T4: End-to-end engine and Exp1-6 configuration" \
         "./test_engine"
 
-    # ---------------------------------------------------------
-    # T7: Gramine manifest & SGX readiness (needs Gramine, no benchmark)
-    # ---------------------------------------------------------
-    run_test "T7: Gramine manifest and SGX readiness" \
-        "bash test_gramine_manifest.sh"
+    if [ "$MODE" != "--no-sgx" ]; then
+        # ---------------------------------------------------------
+        # T7: Gramine manifest & SGX readiness (needs Gramine, no benchmark)
+        # ---------------------------------------------------------
+        run_test "T7: Gramine manifest and SGX readiness" \
+            "bash test_gramine_manifest.sh"
 
-    # ---------------------------------------------------------
-    # T8: Real TEE hardware execution
-    # ---------------------------------------------------------
-    run_test "T8: Real TEE hardware (report transform inside enclave)" \
-        "bash test_tee_hardware.sh"
+        # ---------------------------------------------------------
+        # T8: Real TEE hardware execution
+        # ---------------------------------------------------------
+        run_test "T8: Real TEE hardware (report transform inside enclave)" \
+            "bash test_tee_hardware.sh"
+    fi
 
     run_test "T10: No references to removed items" \
         "bash test_no_dead_references.sh"
@@ -89,14 +91,38 @@ if [ "$MODE" != "--sgx-only" ]; then
 
     run_test "T12: Same seed and calibration give identical result files on 1 or 3 threads" \
         "bash test_reproducible_outputs.sh"
+
+    run_test "T13: SEV-SNP tooling self-test (manifest, checks, runner)" \
+        "bash test_snp_selftest.sh"
+
+    run_test "T14: Paper trace (tex equations, parameters and mismatch witnesses)" \
+        "make -s test_paper_trace && ./test_paper_trace"
+
+    run_test "T15: Statistical analysis (plots/stats.py vs tex)" \
+        "python3 test_stats.py"
+
+    # T16 reads this log: every matrix row must point at a pass line above.
+    sleep 1
+    run_test "T16: Paper-to-code traceability matrix (all rows, self-test)" \
+        "python3 verify_traceability.py --log '$LOG' --selftest --md '$ROOT_DIR/docs/evidence/TRACEABILITY.md'"
 fi
 
 # ---------------------------------------------------------
 # T1+T6: SGX provenance (needs benchmark output in exp* dirs)
 # ---------------------------------------------------------
-if [ "$MODE" != "--no-sgx" ]; then
+if [ "$MODE" != "--no-sgx" ] && [ "$MODE" != "--snp-only" ]; then
     run_test "T1+T6: SGX provenance (execution_mode + clean commit)" \
-        "bash test_sgx_provenance.sh '$ROOT_DIR/schemes/plosha_rmfr'"
+        "bash test_sgx_provenance.sh gramine-sgx '$ROOT_DIR/schemes/plosha_rmfr'"
+fi
+
+# ---------------------------------------------------------
+# T1+T6 and T8-SNP: AMD SEV-SNP run (needs run_benchmark_snp.sh output)
+# ---------------------------------------------------------
+if [ "$MODE" = "--snp-only" ]; then
+    run_test "T1+T6: SEV-SNP provenance (execution_mode + clean commit)" \
+        "bash test_sgx_provenance.sh sev-snp '$ROOT_DIR/schemes/plosha_rmfr'"
+    run_test "T8-SNP: SEV-SNP attestation, key binding, negative self-test" \
+        "bash test_tee_hardware_snp.sh '$ROOT_DIR/schemes/plosha_rmfr'"
 fi
 
 # ---------------------------------------------------------

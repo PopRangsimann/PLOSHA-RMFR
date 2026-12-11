@@ -11,24 +11,24 @@
 
 namespace plosha {
 
-// --- Cryptography (tex 3811-3814) -----------------------------------------
+// --- Cryptography (tex 3812-3815) -----------------------------------------
 constexpr int PAILLIER_KEY_BITS = 2048;
 constexpr int BPV_POOL_SIZE = 2048;    // C(2048,16) > 2^130 blinding subsets
 constexpr int BPV_SUBSET_K = 16;
 constexpr uint32_t D_MAX = 65535;      // d_rid in [0, d_max] (tex 686-696)
 
-// --- Workload (tex 3855-3865) ---------------------------------------------
+// --- Workload (tex 3870-3880) ---------------------------------------------
 constexpr double EPOCH_S = 60.0;            // Delta
 constexpr int REPORTS_PER_SENSOR = 2;       // per epoch (workload intensity)
 constexpr int NUM_EPOCHS = 30;
-constexpr int NUM_RUNS = 30;                // independent runs (tex 3881)
+constexpr int NUM_RUNS = 30;                // independent runs (tex 3896)
 constexpr int SENSORS_PER_NODE = 100;
 constexpr double HETEROGENEITY_RATIO = 5.0; // max capability ratio 5:1
 
-// --- Partitioning (tex 3870, 3936) ----------------------------------------
+// --- Partitioning (tex 3885, 3951) ----------------------------------------
 constexpr int M_MAX = 16;
 constexpr int M_MAX_SENSITIVITY = 20;       // Exp4 extended sweep only
-// Exp6 "additional communication disruptions" (tex 4355-4357): each report's
+// Exp6 "additional communication disruptions" (tex 4370-4372): each report's
 // sensor link is down past the recovery deadline with this probability.
 // With 200 reports per domain-epoch (5000 sensors x 2 / 50 domains) about
 // 1 - 0.999^200 = 18% of domain-epochs lose at least one report to it, which
@@ -96,11 +96,11 @@ inline AfltoParams afltoParams() {
 enum class SlotPolicy { Adaptive, Fixed, RiskOnly };
 // Exp2 schedulers: PLOSHA and its two internal variants, plus the native
 // scheduling mechanisms of the external baselines Ref. [22], [37], [38]
-// running over the common backend (tex 3994-4009).
+// running over the common backend (tex 4009-4024).
 enum class Scheduler { Plosha, Reactive, NoRisk, Ref22, Ref37, Ref38 };
 
 // Exp3/5/6 recovery schemes: RMFR (and its internal variants), plus the
-// native recovery mechanisms of the external baselines (tex 4084-4101):
+// native recovery mechanisms of the external baselines (tex 4099-4116):
 //   Ref24  robust PPDA: sensors send Paillier ciphertext + ECDSA signature,
 //          edges verify and aggregate; no checkpoints, no sensor buffers.
 //   Ref37  hybrid replication/resubmission: a domain-epoch (60 s >> 50 ms

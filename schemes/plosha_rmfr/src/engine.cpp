@@ -316,7 +316,7 @@ struct Simulation::Impl {
     std::vector<int> finalized_count;
     std::vector<double> report_cpu_samples;
 
-    // ---- External baseline schedulers (Exp2, tex 3994-4009) ---------------
+    // ---- External baseline schedulers (Exp2, tex 4009-4024) ---------------
     // Ref. [22] FedDQN: per-node DQN agent, K-means task priority, federated
     // averaging. Ref. [37]: fluctuation-aware expected-load placement on
     // current measurements. Ref. [38]: multi-timescale EWMA rate prediction
@@ -2404,7 +2404,7 @@ void writeCalibration(const Calibration& c, const std::string& path) {
     std::ofstream f(path);
     if (!f) throw std::runtime_error("cannot write calibration " + path);
     f.precision(17);
-    f << "# PLOSHA-RMFR calibration (fixed before test evaluation; tex 3874-3878)\n";
+    f << "# PLOSHA-RMFR calibration (fixed before test evaluation; tex 3889-3893)\n";
     f << "format 1\n";
     f << "created_utc " << c.created_utc << "\n";
     f << "host " << c.host << "\n";

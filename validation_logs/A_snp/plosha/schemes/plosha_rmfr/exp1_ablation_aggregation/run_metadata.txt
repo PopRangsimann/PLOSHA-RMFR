@@ -1,0 +1,18 @@
+experiment: aggregation ablation (paper Exp1)
+timestamp_utc: 2026-12-10T09:28:51Z
+git_commit: 52690d0
+platform: Linux 7.0.0-1021-aws x86_64
+hostname: ip-172-31-38-8
+execution_mode: sev-snp
+snp_measurement: 1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b
+snp_policy: 0x2030000
+snp_vmpl: 0
+snp_report_data: 7386b78c137a4e2710b4a36f4e2355811fc78d17c29ac505c70ab36f721dbd97c5f7487f67acc62250cd29db4a4810a106be4eafc322b2a2ee8dce6d3a34b0c8
+attestation_latency_us: 8110.07
+epochs: 1
+failure_rate: 0 (default)
+dataset: /home/ubuntu/plosha/dataset/plosha_dataset.csv
+paillier_key_bits: 2048
+variants: flat_epoch,fixed_slot,adaptive_slot,fixed_dmc,full_plosha
+sensor_sweep: 500-10000 step 500
+fog_nodes: max(5, sensors/100)

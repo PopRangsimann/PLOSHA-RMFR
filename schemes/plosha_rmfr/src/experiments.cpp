@@ -36,7 +36,7 @@ struct Variant {
     Recovery recovery = Recovery::Rmfr;
 };
 
-// Exp1 (tex 3915-3934).
+// Exp1 (tex 3930-3949).
 const std::vector<Variant> kExp1Variants = {
     {"flat_epoch", SlotPolicy::Fixed, 1, false},
     {"fixed_slot", SlotPolicy::Fixed, FIXED_M, false},
@@ -44,12 +44,12 @@ const std::vector<Variant> kExp1Variants = {
     {"fixed_dmc", SlotPolicy::Fixed, FIXED_M, true},
     {"full_plosha", SlotPolicy::Adaptive, FIXED_M, true},
 };
-// Exp3/5/6 internal variants (tex 4084-4093, 4281, 4352).
+// Exp3/5/6 internal variants (tex 4099-4108, 4296, 4367).
 const std::vector<Variant> kRmfrVariants = {
     {"rmfr_nodmc", SlotPolicy::Adaptive, FIXED_M, false},
     {"fixed_dmc", SlotPolicy::Fixed, FIXED_M, true},
     {"full_rmfr", SlotPolicy::Adaptive, FIXED_M, true},
-    // External baselines with their native recovery (tex 4084-4101, 4280, 4350).
+    // External baselines with their native recovery (tex 4099-4116, 4295, 4365).
     {"ref24_ppda", SlotPolicy::Fixed, 1, false, Recovery::Ref24},
     {"ref37_ftws", SlotPolicy::Fixed, 1, false, Recovery::Ref37},
     {"ref38_ftsec", SlotPolicy::Fixed, REF38_SYNC_SLOTS, true, Recovery::Ref38},
@@ -139,7 +139,7 @@ std::vector<SweepPoint> experimentPoints(int e, const CliOptions& o) {
         break;
     case 2: {
         // 5-100 nodes, 100 sensors/node, 5:1, burst x1.5 from epoch 12,
-        // 20% of nodes degraded from epoch 21 (tex 4011-4017).
+        // 20% of nodes degraded from epoch 21 (tex 4026-4032).
         const std::vector<int> fog = sm ? std::vector<int>{5, 10} : std::vector<int>{5, 10, 25, 50, 75, 100};
         const std::vector<std::pair<std::string, Scheduler>> sch = {
             {"plosha", Scheduler::Plosha}, {"reactive", Scheduler::Reactive}, {"norisk", Scheduler::NoRisk},
@@ -192,7 +192,7 @@ std::vector<SweepPoint> experimentPoints(int e, const CliOptions& o) {
             }
         break;
     case 4: {
-        // Operating conditions (tex 4202-4206), 1000 sensors / 10 nodes.
+        // Operating conditions (tex 4217-4221), 1000 sensors / 10 nodes.
         struct Cond {
             const char* name;
             double burst, speed, rel;
@@ -454,7 +454,7 @@ std::string hex(const Bytes& b) {
     return s;
 }
 
-// Exp4: empirical oracle and optimality gap (tex 4222-4249). For every
+// Exp4: empirical oracle and optimality gap (tex 4237-4264). For every
 // matched instance (run r, epoch, domain i) the oracle is the fixed m in
 // [1, m_max] with the lowest measured J_obs; G_opt compares the policy's
 // measured J_obs on the same instance.
@@ -462,7 +462,7 @@ using InstanceMap = std::map<std::tuple<int, int, int>, InstanceRecord>;  // (ru
 }  // namespace
 
 double empiricalGap(const InstanceRecord& policy, const std::vector<InstanceRecord>& fixed, int* oracle_m) {
-    // tex 4214-4245: J_i^obs(m) = C^cp_i(m) + Risk_i(t) C^rec_i(m) for one
+    // tex 4229-4260: J_i^obs(m) = C^cp_i(m) + Risk_i(t) C^rec_i(m) for one
     // instance i, so every m is costed with the same Risk_i(t) (the policy's
     // prediction) and with C^cp, C^rec measured for that m on the matched
     // trace. J_i^obs(m*) is the m = m* member of that set, so G_opt >= 0.
@@ -629,8 +629,22 @@ void runExperiment(int e, const CliOptions& o, const SharedContext& ctx) {
         MetricsCollector::writeResultsFile(dir + "/" + s.file, s.metrics, rows);
     }
     if (e == 4 && o.variant.empty()) writeExp4Gap(dir, pts, inst, o.runs);
+    audit_f.close();
+    epochs_f.close();
+    if (!audit_f || !epochs_f) throw std::runtime_error("cannot finish writing " + dir);
 
-    auto kv = baseProvenance("paper Exp" + std::to_string(e) + " (" + experimentDir(e) + ")", o);
+    // The calibration this run used goes into the signed manifest: the file
+    // itself, byte for byte, when one was given, else the one measured at
+    // startup. verify_full_run.sh checks it against the tree's own file.
+    if (o.calibration_path.empty())
+        writeCalibration(ctx.cal, dir + "/calibration.txt");
+    else
+        std::filesystem::copy_file(o.calibration_path, dir + "/calibration.txt",
+                                   std::filesystem::copy_options::overwrite_existing);
+
+    // dir receives the TEE evidence files (snp_report.bin, snp_pubkey.der) on
+    // an SEV-SNP guest; see detectExecutionMode().
+    auto kv = baseProvenance("paper Exp" + std::to_string(e) + " (" + experimentDir(e) + ")", o, dir);
     kv.emplace_back("sweep_points", std::to_string(pts.size()));
     kv.emplace_back("threads", std::to_string(o.threads));
     kv.emplace_back("calibrated_costs", costText(ctx.cal.costs));
@@ -656,6 +670,8 @@ void runExperiment(int e, const CliOptions& o, const SharedContext& ctx) {
                                     " T_COOL=" + num(T_COOL_S));
     kv.emplace_back("attestation_key_der", hex(attestationKeyDER()));
     MetricsCollector::writeRunMetadata(dir, kv);
+    // Every output is complete: hash and sign them with the attestation key.
+    writeResultsManifest(dir);
 }
 
 }  // namespace plosha

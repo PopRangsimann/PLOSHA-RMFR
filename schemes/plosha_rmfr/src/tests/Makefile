@@ -11,12 +11,14 @@ COMMON_SRCS = \
     $(SRCDIR)/engine.cpp \
     $(SRCDIR)/experiments.cpp \
     $(SRCDIR)/metrics.cpp \
-    $(SRCDIR)/provenance.cpp
+    $(SRCDIR)/provenance.cpp \
+    $(SRCDIR)/sev_snp_attest.cpp
 
 TESTS = \
     test_equations \
     test_crypto \
-    test_engine
+    test_engine \
+    test_paper_trace
 
 .PHONY: all run clean
 

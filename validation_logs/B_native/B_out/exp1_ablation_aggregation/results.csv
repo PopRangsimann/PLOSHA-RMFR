@@ -1,0 +1,2 @@
+variant,num_sensors,aggregation_latency_ms,std_aggregation_latency_ms,processing_overhead_ms,std_processing_overhead_ms,recomputation_overhead_ms,std_recomputation_overhead_ms,reused_microslot_count,std_reused_microslot_count,runs
+flat_epoch,500,11.18425057,0.01151627751,11.18415155,0.01151696118,0,0,0,0,30

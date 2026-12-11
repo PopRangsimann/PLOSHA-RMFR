@@ -1,0 +1,426 @@
+========================================
+  PLOSHA-RMFR DES Benchmark
+========================================
+  Sensors:       1000
+  Fog Nodes:     10
+  Epochs:        1
+  Failure Rate:  0.05
+  Dataset:       /home/ubuntu/plosha/dataset/plosha_dataset.csv
+  Output Dir:    /home/ubuntu/plosha/schemes/plosha_rmfr
+========================================
+
+[DES] Generating cryptographic keys...
+[CryptoWrapper] Generating Paillier keypair (2048-bit)... this may take a while
+[CryptoWrapper] Paillier keypair generated (2048-bit)
+[CryptoWrapper] Pre-computing 10000 Paillier blinding factors...
+[CryptoWrapper] Blinding factors ready
+[CryptoWrapper] Calibrating β_t with 100 trials (10 warm-up discarded)...
+[CryptoWrapper] β_t calibrated = 0.144769 ms/slot (from 90 trials, 10 warm-up discarded)
+
+=== Experiment 1: Ablation of PLOSHA Aggregation Architecture ===
+  epochs=1  failure_rate=0 (default)  fog_nodes=sensors/100
+  [Variant] flat_epoch
+    [Sweep] num_sensors = 500...
+[DatasetLoader] Loaded 50000 readings for 500 sensors, 5 fog nodes
+    [TOTAL] 1 epochs in 2376.93ms (avg 2376.93ms/epoch)
+[Metrics] Wrote 1 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 1000...
+[DatasetLoader] Loaded 100000 readings for 1000 sensors, 10 fog nodes
+    [TOTAL] 1 epochs in 4768.91ms (avg 4768.91ms/epoch)
+[Metrics] Wrote 2 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 1500...
+[DatasetLoader] Loaded 150000 readings for 1500 sensors, 15 fog nodes
+    [TOTAL] 1 epochs in 7145.92ms (avg 7145.92ms/epoch)
+[Metrics] Wrote 3 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 2000...
+[DatasetLoader] Loaded 200000 readings for 2000 sensors, 20 fog nodes
+    [TOTAL] 1 epochs in 9603.97ms (avg 9603.97ms/epoch)
+[Metrics] Wrote 4 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 2500...
+[DatasetLoader] Loaded 250000 readings for 2500 sensors, 25 fog nodes
+    [TOTAL] 1 epochs in 11923ms (avg 11923ms/epoch)
+[Metrics] Wrote 5 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 3000...
+[DatasetLoader] Loaded 300000 readings for 3000 sensors, 30 fog nodes
+    [TOTAL] 1 epochs in 14301.9ms (avg 14301.9ms/epoch)
+[Metrics] Wrote 6 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 3500...
+[DatasetLoader] Loaded 350000 readings for 3500 sensors, 35 fog nodes
+    [TOTAL] 1 epochs in 16730.5ms (avg 16730.5ms/epoch)
+[Metrics] Wrote 7 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 4000...
+[DatasetLoader] Loaded 400000 readings for 4000 sensors, 40 fog nodes
+    [TOTAL] 1 epochs in 19086.5ms (avg 19086.5ms/epoch)
+[Metrics] Wrote 8 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 4500...
+[DatasetLoader] Loaded 450000 readings for 4500 sensors, 45 fog nodes
+    [TOTAL] 1 epochs in 21531.7ms (avg 21531.7ms/epoch)
+[Metrics] Wrote 9 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 5000...
+[DatasetLoader] Loaded 500000 readings for 5000 sensors, 50 fog nodes
+    [TOTAL] 1 epochs in 23911.8ms (avg 23911.8ms/epoch)
+[Metrics] Wrote 10 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 5500...
+[DatasetLoader] Loaded 550000 readings for 5500 sensors, 55 fog nodes
+    [TOTAL] 1 epochs in 26207ms (avg 26207ms/epoch)
+[Metrics] Wrote 11 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 6000...
+[DatasetLoader] Loaded 600000 readings for 6000 sensors, 60 fog nodes
+    [TOTAL] 1 epochs in 28533.1ms (avg 28533.1ms/epoch)
+[Metrics] Wrote 12 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 6500...
+[DatasetLoader] Loaded 650000 readings for 6500 sensors, 65 fog nodes
+    [TOTAL] 1 epochs in 30867.6ms (avg 30867.6ms/epoch)
+[Metrics] Wrote 13 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 7000...
+[DatasetLoader] Loaded 700000 readings for 7000 sensors, 70 fog nodes
+    [TOTAL] 1 epochs in 33252.8ms (avg 33252.8ms/epoch)
+[Metrics] Wrote 14 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 7500...
+[DatasetLoader] Loaded 750000 readings for 7500 sensors, 75 fog nodes
+    [TOTAL] 1 epochs in 35743.8ms (avg 35743.8ms/epoch)
+[Metrics] Wrote 15 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 8000...
+[DatasetLoader] Loaded 800000 readings for 8000 sensors, 80 fog nodes
+    [TOTAL] 1 epochs in 38120.9ms (avg 38120.9ms/epoch)
+[Metrics] Wrote 16 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 8500...
+[DatasetLoader] Loaded 850000 readings for 8500 sensors, 85 fog nodes
+    [TOTAL] 1 epochs in 40551.8ms (avg 40551.8ms/epoch)
+[Metrics] Wrote 17 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 9000...
+[DatasetLoader] Loaded 900000 readings for 9000 sensors, 90 fog nodes
+    [TOTAL] 1 epochs in 42900ms (avg 42900ms/epoch)
+[Metrics] Wrote 18 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 9500...
+[DatasetLoader] Loaded 950000 readings for 9500 sensors, 95 fog nodes
+    [TOTAL] 1 epochs in 45415.1ms (avg 45415.1ms/epoch)
+[Metrics] Wrote 19 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 10000...
+[DatasetLoader] Loaded 1000000 readings for 10000 sensors, 100 fog nodes
+    [TOTAL] 1 epochs in 47808.2ms (avg 47808.2ms/epoch)
+[Metrics] Wrote 20 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+  [Variant] fixed_slot
+    [Sweep] num_sensors = 500...
+[DatasetLoader] Loaded 50000 readings for 500 sensors, 5 fog nodes
+    [TOTAL] 1 epochs in 2383.83ms (avg 2383.83ms/epoch)
+[Metrics] Wrote 21 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 1000...
+[DatasetLoader] Loaded 100000 readings for 1000 sensors, 10 fog nodes
+    [TOTAL] 1 epochs in 4781.89ms (avg 4781.89ms/epoch)
+[Metrics] Wrote 22 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 1500...
+[DatasetLoader] Loaded 150000 readings for 1500 sensors, 15 fog nodes
+    [TOTAL] 1 epochs in 7157.84ms (avg 7157.84ms/epoch)
+[Metrics] Wrote 23 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 2000...
+[DatasetLoader] Loaded 200000 readings for 2000 sensors, 20 fog nodes
+    [TOTAL] 1 epochs in 9542.02ms (avg 9542.02ms/epoch)
+[Metrics] Wrote 24 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 2500...
+[DatasetLoader] Loaded 250000 readings for 2500 sensors, 25 fog nodes
+    [TOTAL] 1 epochs in 11926.3ms (avg 11926.3ms/epoch)
+[Metrics] Wrote 25 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 3000...
+[DatasetLoader] Loaded 300000 readings for 3000 sensors, 30 fog nodes
+    [TOTAL] 1 epochs in 14401ms (avg 14401ms/epoch)
+[Metrics] Wrote 26 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 3500...
+[DatasetLoader] Loaded 350000 readings for 3500 sensors, 35 fog nodes
+    [TOTAL] 1 epochs in 16702.4ms (avg 16702.4ms/epoch)
+[Metrics] Wrote 27 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 4000...
+[DatasetLoader] Loaded 400000 readings for 4000 sensors, 40 fog nodes
+    [TOTAL] 1 epochs in 19080.8ms (avg 19080.8ms/epoch)
+[Metrics] Wrote 28 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 4500...
+[DatasetLoader] Loaded 450000 readings for 4500 sensors, 45 fog nodes
+    [TOTAL] 1 epochs in 21470.4ms (avg 21470.4ms/epoch)
+[Metrics] Wrote 29 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 5000...
+[DatasetLoader] Loaded 500000 readings for 5000 sensors, 50 fog nodes
+    [TOTAL] 1 epochs in 23878.8ms (avg 23878.8ms/epoch)
+[Metrics] Wrote 30 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 5500...
+[DatasetLoader] Loaded 550000 readings for 5500 sensors, 55 fog nodes
+    [TOTAL] 1 epochs in 26200.7ms (avg 26200.7ms/epoch)
+[Metrics] Wrote 31 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 6000...
+[DatasetLoader] Loaded 600000 readings for 6000 sensors, 60 fog nodes
+    [TOTAL] 1 epochs in 28729.2ms (avg 28729.2ms/epoch)
+[Metrics] Wrote 32 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 6500...
+[DatasetLoader] Loaded 650000 readings for 6500 sensors, 65 fog nodes
+    [TOTAL] 1 epochs in 31019.4ms (avg 31019.4ms/epoch)
+[Metrics] Wrote 33 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 7000...
+[DatasetLoader] Loaded 700000 readings for 7000 sensors, 70 fog nodes
+    [TOTAL] 1 epochs in 33485.1ms (avg 33485.1ms/epoch)
+[Metrics] Wrote 34 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 7500...
+[DatasetLoader] Loaded 750000 readings for 7500 sensors, 75 fog nodes
+    [TOTAL] 1 epochs in 35768.7ms (avg 35768.7ms/epoch)
+[Metrics] Wrote 35 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 8000...
+[DatasetLoader] Loaded 800000 readings for 8000 sensors, 80 fog nodes
+    [TOTAL] 1 epochs in 38209.9ms (avg 38209.9ms/epoch)
+[Metrics] Wrote 36 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 8500...
+[DatasetLoader] Loaded 850000 readings for 8500 sensors, 85 fog nodes
+    [TOTAL] 1 epochs in 40524.2ms (avg 40524.2ms/epoch)
+[Metrics] Wrote 37 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 9000...
+[DatasetLoader] Loaded 900000 readings for 9000 sensors, 90 fog nodes
+    [TOTAL] 1 epochs in 42935.8ms (avg 42935.8ms/epoch)
+[Metrics] Wrote 38 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 9500...
+[DatasetLoader] Loaded 950000 readings for 9500 sensors, 95 fog nodes
+    [TOTAL] 1 epochs in 45348.4ms (avg 45348.4ms/epoch)
+[Metrics] Wrote 39 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 10000...
+[DatasetLoader] Loaded 1000000 readings for 10000 sensors, 100 fog nodes
+    [TOTAL] 1 epochs in 47746.7ms (avg 47746.7ms/epoch)
+[Metrics] Wrote 40 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+  [Variant] adaptive_slot
+    [Sweep] num_sensors = 500...
+[DatasetLoader] Loaded 50000 readings for 500 sensors, 5 fog nodes
+    [TOTAL] 1 epochs in 2379.12ms (avg 2379.12ms/epoch)
+[Metrics] Wrote 41 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 1000...
+[DatasetLoader] Loaded 100000 readings for 1000 sensors, 10 fog nodes
+    [TOTAL] 1 epochs in 4759.66ms (avg 4759.66ms/epoch)
+[Metrics] Wrote 42 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 1500...
+[DatasetLoader] Loaded 150000 readings for 1500 sensors, 15 fog nodes
+    [TOTAL] 1 epochs in 7158.43ms (avg 7158.43ms/epoch)
+[Metrics] Wrote 43 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 2000...
+[DatasetLoader] Loaded 200000 readings for 2000 sensors, 20 fog nodes
+    [TOTAL] 1 epochs in 9560.18ms (avg 9560.18ms/epoch)
+[Metrics] Wrote 44 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 2500...
+[DatasetLoader] Loaded 250000 readings for 2500 sensors, 25 fog nodes
+    [TOTAL] 1 epochs in 11943.6ms (avg 11943.6ms/epoch)
+[Metrics] Wrote 45 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 3000...
+[DatasetLoader] Loaded 300000 readings for 3000 sensors, 30 fog nodes
+    [TOTAL] 1 epochs in 14322.8ms (avg 14322.8ms/epoch)
+[Metrics] Wrote 46 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 3500...
+[DatasetLoader] Loaded 350000 readings for 3500 sensors, 35 fog nodes
+    [TOTAL] 1 epochs in 16758.6ms (avg 16758.6ms/epoch)
+[Metrics] Wrote 47 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 4000...
+[DatasetLoader] Loaded 400000 readings for 4000 sensors, 40 fog nodes
+    [TOTAL] 1 epochs in 19101.6ms (avg 19101.6ms/epoch)
+[Metrics] Wrote 48 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 4500...
+[DatasetLoader] Loaded 450000 readings for 4500 sensors, 45 fog nodes
+    [TOTAL] 1 epochs in 21466.8ms (avg 21466.8ms/epoch)
+[Metrics] Wrote 49 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 5000...
+[DatasetLoader] Loaded 500000 readings for 5000 sensors, 50 fog nodes
+    [TOTAL] 1 epochs in 23940ms (avg 23940ms/epoch)
+[Metrics] Wrote 50 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 5500...
+[DatasetLoader] Loaded 550000 readings for 5500 sensors, 55 fog nodes
+    [TOTAL] 1 epochs in 26256.2ms (avg 26256.2ms/epoch)
+[Metrics] Wrote 51 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 6000...
+[DatasetLoader] Loaded 600000 readings for 6000 sensors, 60 fog nodes
+    [TOTAL] 1 epochs in 28631.5ms (avg 28631.5ms/epoch)
+[Metrics] Wrote 52 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 6500...
+[DatasetLoader] Loaded 650000 readings for 6500 sensors, 65 fog nodes
+    [TOTAL] 1 epochs in 31058.4ms (avg 31058.4ms/epoch)
+[Metrics] Wrote 53 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 7000...
+[DatasetLoader] Loaded 700000 readings for 7000 sensors, 70 fog nodes
+    [TOTAL] 1 epochs in 33379.7ms (avg 33379.7ms/epoch)
+[Metrics] Wrote 54 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 7500...
+[DatasetLoader] Loaded 750000 readings for 7500 sensors, 75 fog nodes
+    [TOTAL] 1 epochs in 35829.6ms (avg 35829.6ms/epoch)
+[Metrics] Wrote 55 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 8000...
+[DatasetLoader] Loaded 800000 readings for 8000 sensors, 80 fog nodes
+    [TOTAL] 1 epochs in 38220.5ms (avg 38220.5ms/epoch)
+[Metrics] Wrote 56 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 8500...
+[DatasetLoader] Loaded 850000 readings for 8500 sensors, 85 fog nodes
+    [TOTAL] 1 epochs in 40631.8ms (avg 40631.8ms/epoch)
+[Metrics] Wrote 57 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 9000...
+[DatasetLoader] Loaded 900000 readings for 9000 sensors, 90 fog nodes
+    [TOTAL] 1 epochs in 43041.6ms (avg 43041.6ms/epoch)
+[Metrics] Wrote 58 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 9500...
+[DatasetLoader] Loaded 950000 readings for 9500 sensors, 95 fog nodes
+    [TOTAL] 1 epochs in 45398.4ms (avg 45398.4ms/epoch)
+[Metrics] Wrote 59 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 10000...
+[DatasetLoader] Loaded 1000000 readings for 10000 sensors, 100 fog nodes
+    [TOTAL] 1 epochs in 47788.5ms (avg 47788.5ms/epoch)
+[Metrics] Wrote 60 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+  [Variant] fixed_dmc
+    [Sweep] num_sensors = 500...
+[DatasetLoader] Loaded 50000 readings for 500 sensors, 5 fog nodes
+    [TOTAL] 1 epochs in 2389.96ms (avg 2389.96ms/epoch)
+[Metrics] Wrote 61 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 1000...
+[DatasetLoader] Loaded 100000 readings for 1000 sensors, 10 fog nodes
+    [TOTAL] 1 epochs in 4830.61ms (avg 4830.61ms/epoch)
+[Metrics] Wrote 62 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 1500...
+[DatasetLoader] Loaded 150000 readings for 1500 sensors, 15 fog nodes
+    [TOTAL] 1 epochs in 7173.18ms (avg 7173.18ms/epoch)
+[Metrics] Wrote 63 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 2000...
+[DatasetLoader] Loaded 200000 readings for 2000 sensors, 20 fog nodes
+    [TOTAL] 1 epochs in 9554.93ms (avg 9554.93ms/epoch)
+[Metrics] Wrote 64 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 2500...
+[DatasetLoader] Loaded 250000 readings for 2500 sensors, 25 fog nodes
+    [TOTAL] 1 epochs in 11947ms (avg 11947ms/epoch)
+[Metrics] Wrote 65 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 3000...
+[DatasetLoader] Loaded 300000 readings for 3000 sensors, 30 fog nodes
+    [TOTAL] 1 epochs in 14303.1ms (avg 14303.1ms/epoch)
+[Metrics] Wrote 66 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 3500...
+[DatasetLoader] Loaded 350000 readings for 3500 sensors, 35 fog nodes
+    [TOTAL] 1 epochs in 16740.9ms (avg 16740.9ms/epoch)
+[Metrics] Wrote 67 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 4000...
+[DatasetLoader] Loaded 400000 readings for 4000 sensors, 40 fog nodes
+    [TOTAL] 1 epochs in 19112.1ms (avg 19112.1ms/epoch)
+[Metrics] Wrote 68 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 4500...
+[DatasetLoader] Loaded 450000 readings for 4500 sensors, 45 fog nodes
+    [TOTAL] 1 epochs in 21480.1ms (avg 21480.1ms/epoch)
+[Metrics] Wrote 69 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 5000...
+[DatasetLoader] Loaded 500000 readings for 5000 sensors, 50 fog nodes
+    [TOTAL] 1 epochs in 23842ms (avg 23842ms/epoch)
+[Metrics] Wrote 70 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 5500...
+[DatasetLoader] Loaded 550000 readings for 5500 sensors, 55 fog nodes
+    [TOTAL] 1 epochs in 26277.6ms (avg 26277.6ms/epoch)
+[Metrics] Wrote 71 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 6000...
+[DatasetLoader] Loaded 600000 readings for 6000 sensors, 60 fog nodes
+    [TOTAL] 1 epochs in 28564ms (avg 28564ms/epoch)
+[Metrics] Wrote 72 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 6500...
+[DatasetLoader] Loaded 650000 readings for 6500 sensors, 65 fog nodes
+    [TOTAL] 1 epochs in 31006.1ms (avg 31006.1ms/epoch)
+[Metrics] Wrote 73 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 7000...
+[DatasetLoader] Loaded 700000 readings for 7000 sensors, 70 fog nodes
+    [TOTAL] 1 epochs in 33362.3ms (avg 33362.3ms/epoch)
+[Metrics] Wrote 74 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 7500...
+[DatasetLoader] Loaded 750000 readings for 7500 sensors, 75 fog nodes
+    [TOTAL] 1 epochs in 35796.1ms (avg 35796.1ms/epoch)
+[Metrics] Wrote 75 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 8000...
+[DatasetLoader] Loaded 800000 readings for 8000 sensors, 80 fog nodes
+    [TOTAL] 1 epochs in 38113.5ms (avg 38113.5ms/epoch)
+[Metrics] Wrote 76 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 8500...
+[DatasetLoader] Loaded 850000 readings for 8500 sensors, 85 fog nodes
+    [TOTAL] 1 epochs in 40536.9ms (avg 40536.9ms/epoch)
+[Metrics] Wrote 77 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 9000...
+[DatasetLoader] Loaded 900000 readings for 9000 sensors, 90 fog nodes
+    [TOTAL] 1 epochs in 42990.2ms (avg 42990.2ms/epoch)
+[Metrics] Wrote 78 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 9500...
+[DatasetLoader] Loaded 950000 readings for 9500 sensors, 95 fog nodes
+    [TOTAL] 1 epochs in 45233.3ms (avg 45233.3ms/epoch)
+[Metrics] Wrote 79 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 10000...
+[DatasetLoader] Loaded 1000000 readings for 10000 sensors, 100 fog nodes
+    [TOTAL] 1 epochs in 47714.5ms (avg 47714.5ms/epoch)
+[Metrics] Wrote 80 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+  [Variant] full_plosha
+    [Sweep] num_sensors = 500...
+[DatasetLoader] Loaded 50000 readings for 500 sensors, 5 fog nodes
+    [TOTAL] 1 epochs in 2386.6ms (avg 2386.6ms/epoch)
+[Metrics] Wrote 81 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 1000...
+[DatasetLoader] Loaded 100000 readings for 1000 sensors, 10 fog nodes
+    [TOTAL] 1 epochs in 4764.55ms (avg 4764.55ms/epoch)
+[Metrics] Wrote 82 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 1500...
+[DatasetLoader] Loaded 150000 readings for 1500 sensors, 15 fog nodes
+    [TOTAL] 1 epochs in 7140.17ms (avg 7140.17ms/epoch)
+[Metrics] Wrote 83 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 2000...
+[DatasetLoader] Loaded 200000 readings for 2000 sensors, 20 fog nodes
+    [TOTAL] 1 epochs in 9590.18ms (avg 9590.18ms/epoch)
+[Metrics] Wrote 84 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 2500...
+[DatasetLoader] Loaded 250000 readings for 2500 sensors, 25 fog nodes
+    [TOTAL] 1 epochs in 11924.2ms (avg 11924.2ms/epoch)
+[Metrics] Wrote 85 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 3000...
+[DatasetLoader] Loaded 300000 readings for 3000 sensors, 30 fog nodes
+    [TOTAL] 1 epochs in 14277.9ms (avg 14277.9ms/epoch)
+[Metrics] Wrote 86 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 3500...
+[DatasetLoader] Loaded 350000 readings for 3500 sensors, 35 fog nodes
+    [TOTAL] 1 epochs in 16701ms (avg 16701ms/epoch)
+[Metrics] Wrote 87 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 4000...
+[DatasetLoader] Loaded 400000 readings for 4000 sensors, 40 fog nodes
+    [TOTAL] 1 epochs in 19112.1ms (avg 19112.1ms/epoch)
+[Metrics] Wrote 88 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 4500...
+[DatasetLoader] Loaded 450000 readings for 4500 sensors, 45 fog nodes
+    [TOTAL] 1 epochs in 21473.3ms (avg 21473.3ms/epoch)
+[Metrics] Wrote 89 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 5000...
+[DatasetLoader] Loaded 500000 readings for 5000 sensors, 50 fog nodes
+    [TOTAL] 1 epochs in 23842.7ms (avg 23842.7ms/epoch)
+[Metrics] Wrote 90 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 5500...
+[DatasetLoader] Loaded 550000 readings for 5500 sensors, 55 fog nodes
+    [TOTAL] 1 epochs in 26350.4ms (avg 26350.4ms/epoch)
+[Metrics] Wrote 91 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 6000...
+[DatasetLoader] Loaded 600000 readings for 6000 sensors, 60 fog nodes
+    [TOTAL] 1 epochs in 28592.2ms (avg 28592.2ms/epoch)
+[Metrics] Wrote 92 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 6500...
+[DatasetLoader] Loaded 650000 readings for 6500 sensors, 65 fog nodes
+    [TOTAL] 1 epochs in 31007.6ms (avg 31007.6ms/epoch)
+[Metrics] Wrote 93 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 7000...
+[DatasetLoader] Loaded 700000 readings for 7000 sensors, 70 fog nodes
+    [TOTAL] 1 epochs in 33368.6ms (avg 33368.6ms/epoch)
+[Metrics] Wrote 94 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 7500...
+[DatasetLoader] Loaded 750000 readings for 7500 sensors, 75 fog nodes
+    [TOTAL] 1 epochs in 35802.9ms (avg 35802.9ms/epoch)
+[Metrics] Wrote 95 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 8000...
+[DatasetLoader] Loaded 800000 readings for 8000 sensors, 80 fog nodes
+    [TOTAL] 1 epochs in 38119.1ms (avg 38119.1ms/epoch)
+[Metrics] Wrote 96 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 8500...
+[DatasetLoader] Loaded 850000 readings for 8500 sensors, 85 fog nodes
+    [TOTAL] 1 epochs in 40605.1ms (avg 40605.1ms/epoch)
+[Metrics] Wrote 97 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 9000...
+[DatasetLoader] Loaded 900000 readings for 9000 sensors, 90 fog nodes
+    [TOTAL] 1 epochs in 42992ms (avg 42992ms/epoch)
+[Metrics] Wrote 98 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 9500...
+[DatasetLoader] Loaded 950000 readings for 9500 sensors, 95 fog nodes
+    [TOTAL] 1 epochs in 45375.5ms (avg 45375.5ms/epoch)
+[Metrics] Wrote 99 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv
+    [Sweep] num_sensors = 10000...
+[DatasetLoader] Loaded 1000000 readings for 10000 sensors, 100 fog nodes
+    [TOTAL] 1 epochs in 47773.9ms (avg 47773.9ms/epoch)
+[Metrics] Wrote 100 rows to /home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/results.csv

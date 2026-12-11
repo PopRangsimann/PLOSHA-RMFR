@@ -403,7 +403,7 @@ int main() {
         ASSERT_EQ(rc.audit.reports_expected, ra.audit.reports_expected, "seed changes phases, not counts");
     }
 
-    TEST_SECTION("Exp4 empirical oracle (tex 4214-4245)");
+    TEST_SECTION("Exp4 empirical oracle (tex 4229-4260)");
     {
         // Policy chose m* = 6 with Risk 0.5. Its own trajectory is not used:
         // every m is costed on the fixed-m records with the policy's Risk.

@@ -1,0 +1,125 @@
+==========================================
+  PLOSHA-RMFR Benchmark Runner (SEV-SNP)
+  mode=snp parallel=experiments epochs=1
+  experiments: 1
+  logs: /home/ubuntu/plosha/logs/2026-12-10T092656Z
+==========================================
+  guest: [    3.522380] SEV: Status: SEV SEV-ES SEV-SNP 
+[1/4] PLOSHA-RMFR build...
+rm -f plosha_rmfr *.o
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -DGIT_COMMIT='"52690d0"' -o plosha_rmfr main.cpp des_engine.cpp dataset_loader.cpp crypto_wrapper.cpp sensor.cpp fog_node.cpp ewma_predictor.cpp plosha.cpp rmfr.cpp aflto.cpp metrics.cpp provenance.cpp sev_snp_attest.cpp ../../../src/crypto/paillier.cpp ../../../src/crypto/modified_ecdsa.cpp -lssl -lcrypto -lpthread
+[2/4] PLOSHA-RMFR experiments (experiments)...
+  exp1 -> pid 18310, log /home/ubuntu/plosha/logs/2026-12-10T092656Z/exp1.log
+  ✔ 1 finished
+  wall time: 2610 s
+[3/4] Baselines skipped (RUN_BASELINES=0)
+[4/4] Verification...
+================================================================
+  PLOSHA-RMFR Claim Verification — Evidence Log
+================================================================
+timestamp : 2026-12-10T101043Z
+git_commit: 52690d0f8ded087f28a6f5f5cdb537144a19f34e
+dirty     : no
+hostname  : ip-172-31-38-8
+kernel    : 7.0.0-1021-aws
+gramine   : /home/ubuntu/plosha/schemes/plosha_rmfr/src/tests/run_tests.sh: line 54: gramine-sgx: command not found
+not found
+log_file  : /home/ubuntu/plosha/schemes/plosha_rmfr/test_evidence/2026-12-10T101043Z.log
+================================================================
+
+================================================================
+  T1+T6: SEV-SNP provenance (execution_mode + clean commit)
+================================================================
+========================================
+  T1+T6: TEE Provenance Check (sev-snp)
+  output_dir: /home/ubuntu/plosha/schemes/plosha_rmfr
+========================================
+
+[T1] execution_mode must be sev-snp in every metadata file
+  pass: execution_mode=sev-snp  (/home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/run_metadata.txt)
+
+[T6] git_commit must not contain '-dirty'
+  pass: git_commit=52690d0  (/home/ubuntu/plosha/schemes/plosha_rmfr/exp1_ablation_aggregation/run_metadata.txt)
+
+ALL PASSED
+>> RESULT: PASS
+
+================================================================
+  T8-SNP: SEV-SNP attestation, key binding, negative self-test
+================================================================
+========================================
+  T8-SNP: AMD SEV-SNP hardware evidence
+  output_dir : /home/ubuntu/plosha/schemes/plosha_rmfr
+  certs_dir  : /home/ubuntu/plosha/schemes/plosha_rmfr/snp_certs
+  snpguest   : /home/ubuntu/snpguest/target/release/snpguest
+  processor  : milan
+========================================
+
+[setup] tools and certificate chain
+  pass: snpguest: snpguest 0.11.0
+  pass: ARK + ASVK fetched from AMD KDS (milan)
+  pass: VLEK from host: /home/ubuntu/plosha/schemes/plosha_rmfr/snp_certs/vlek.pem
+
+[exp1_ablation_aggregation]
+  pass: (a) execution_mode=sev-snp
+  pass: report size 1184 bytes
+  pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+  pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+  pass: (c) report_data == SHA-512(snp_pubkey.der)
+  pass: (c) snp_pubkey.der parses as a public key
+  pass: metadata snp_measurement matches report
+  pass: metadata snp_report_data matches report
+  pass: metadata snp_vmpl=0 matches report
+  pass: metadata snp_policy=0x2030000 matches report
+  pass: attestation_latency_us=8110.07
+  pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+  pass: (f) git_commit=52690d0 (clean)
+
+[e] launch measurement identical across experiments
+  pass: (e) 1 directories, measurement 1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b
+
+[negative] forged evidence must FAIL
+  -- running checks on the flipped-byte copy (failures expected) --
+       pass: (a) execution_mode=sev-snp
+       pass: report size 1184 bytes
+       pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+       FAIL: (b) verify attestation failed: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. ERROR: VEK did NOT sign the Attestation Report! Error: VEK did NOT sign the Attestation Report!   [attestation]
+       pass: (c) report_data == SHA-512(snp_pubkey.der)
+       pass: (c) snp_pubkey.der parses as a public key
+       FAIL: metadata snp_measurement '1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b' != report 1fe05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b  [metadata]
+       pass: metadata snp_report_data matches report
+       pass: metadata snp_vmpl=0 matches report
+       pass: metadata snp_policy=0x2030000 matches report
+       pass: attestation_latency_us=8110.07
+       pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+       pass: (f) git_commit=52690d0 (clean)
+  -- running checks on the mismatched-key copy (failures expected) --
+       pass: (a) execution_mode=sev-snp
+       pass: report size 1184 bytes
+       pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+       pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+       FAIL: (c) report_data 7386b78c137a4e2710b4a36f4e2355811fc78d17c29ac505c70ab36f721dbd97c5f7487f67acc62250cd29db4a4810a106be4eafc322b2a2ee8dce6d3a34b0c8 != SHA-512(key) 4c565357b152e64d5262786ed0c285532c8f865c85f43fdb34aacb7b645002b187d2e9b8f61f80d87b4419893a4a2dc54d8c4e56117974511d7fe357d0aa0fbf  [binding]
+       pass: (c) snp_pubkey.der parses as a public key
+       pass: metadata snp_measurement matches report
+       pass: metadata snp_report_data matches report
+       pass: metadata snp_vmpl=0 matches report
+       pass: metadata snp_policy=0x2030000 matches report
+       pass: attestation_latency_us=8110.07
+       pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+       pass: (f) git_commit=52690d0 (clean)
+  pass: flipped byte in snp_report.bin is rejected
+  pass: mismatched snp_pubkey.der is rejected
+
+ALL PASSED
+>> RESULT: PASS
+
+================================================================
+  SUMMARY
+  Passed : 2 / 2
+  Failed : 0 / 2
+  Log    : /home/ubuntu/plosha/schemes/plosha_rmfr/test_evidence/2026-12-10T101043Z.log
+================================================================
+  ALL TESTS PASSED
+==========================================
+  Benchmark complete. All checks passed.
+==========================================
