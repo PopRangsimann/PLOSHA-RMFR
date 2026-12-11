@@ -1,0 +1,100 @@
+#!/bin/bash
+# Cloud-init user-data for one PLOSHA-RMFR full run (rendered by
+# aws/launch_full_run.sh, which fills in the double-underscore placeholders).
+# Runs as root on first boot. The instance is launched with
+# --instance-initiated-shutdown-behavior terminate, so every power-off below
+# terminates it.
+exec > >(tee -a /var/log/plosha-userdata.log) 2>&1
+set -u
+
+ROLE="__ROLE__"                  # A (SEV-SNP) or B (native twin)
+MODE="__MODE__"                  # snp or native
+COMMIT="__COMMIT__"              # full commit hash to run
+PARALLEL_MODE="__PARALLEL_MODE__"
+EPOCHS="__EPOCHS__"
+MAX_MIN="__MAX_MIN__"            # hard lifetime cap, minutes
+BUNDLE_WAIT_MIN="__BUNDLE_WAIT_MIN__"
+COLLECT_GRACE_MIN="__COLLECT_GRACE_MIN__"
+
+H=/home/ubuntu
+SNPGUEST=/opt/snpguest/target/release/snpguest
+
+# (a) Hard lifetime cap: whatever happens below, the instance powers off
+# (and so terminates) after MAX_MIN minutes.
+shutdown -h "+$MAX_MIN" "PLOSHA full run: lifetime cap reached"
+
+step() { echo "$(date -u +%FT%TZ) [$ROLE] $*" | tee -a "$H/STATUS"; }
+
+# Package the results, raise the DONE marker for the orchestrator's pull,
+# wait for it to confirm the copy (COLLECTED) or for the grace period, then
+# power off (= terminate).
+finish() {
+  local code=$1
+  step "finished with exit code $code"
+  echo "$code" > "$H/EXIT_CODE"
+  cp /var/log/plosha-userdata.log "$H/userdata.log"
+  cd "$H"
+  local items="EXIT_CODE STATUS userdata.log"
+  for p in run.log plosha/schemes plosha/plots/output plosha/logs; do
+    [ -e "$p" ] && items="$items $p"
+  done
+  tar czf results.tgz.tmp --exclude='plosha/schemes/*/src' $items \
+    && mv results.tgz.tmp results.tgz
+  chown ubuntu:ubuntu "$H"/results.tgz "$H"/EXIT_CODE "$H"/STATUS "$H"/userdata.log 2>/dev/null
+  touch "$H/DONE"
+  step "DONE marker raised; waiting up to ${COLLECT_GRACE_MIN} min for COLLECTED"
+  for _ in $(seq 1 $(( COLLECT_GRACE_MIN * 2 ))); do
+    [ -f "$H/COLLECTED" ] && break
+    sleep 30
+  done
+  step "powering off ($( [ -f "$H/COLLECTED" ] && echo collected || echo grace period over ))"
+  sync
+  poweroff
+  exit "$code"
+}
+
+step "boot: role=$ROLE mode=$MODE commit=$COMMIT parallel=$PARALLEL_MODE epochs=$EPOCHS cap=${MAX_MIN}min"
+
+# (b) Dependencies and, on the SEV-SNP instance, snpguest.
+export DEBIAN_FRONTEND=noninteractive
+step "installing packages"
+apt-get update -qq || finish 10
+apt-get install -y -qq build-essential libssl-dev git pkg-config bc \
+  python3 python3-matplotlib python3-numpy python3-pandas \
+  rustc-1.91 cargo-1.91 || finish 10
+
+if [ "$MODE" = "snp" ]; then
+  step "building snpguest v0.11.0"
+  [ -e /dev/sev-guest ] || { step "ERROR: /dev/sev-guest missing on the SNP instance"; finish 11; }
+  rm -rf /opt/snpguest
+  git clone -q https://github.com/virtee/snpguest /opt/snpguest || finish 11
+  git -C /opt/snpguest checkout -q v0.11.0 || finish 11
+  ( cd /opt/snpguest && RUSTC=rustc-1.91 cargo-1.91 build -q -r ) || finish 11
+  "$SNPGUEST" --version | tee -a "$H/STATUS" || finish 11
+fi
+
+# (c) The code: the orchestrator copies a git bundle over SSH (no GitHub
+# credentials on the instance) and then creates plosha.bundle.ready.
+step "waiting up to ${BUNDLE_WAIT_MIN} min for the code bundle"
+for _ in $(seq 1 $(( BUNDLE_WAIT_MIN * 6 ))); do
+  [ -f "$H/plosha.bundle.ready" ] && break
+  sleep 10
+done
+[ -f "$H/plosha.bundle.ready" ] || { step "ERROR: no code bundle arrived"; finish 12; }
+rm -rf "$H/plosha"
+sudo -u ubuntu git clone -q "$H/plosha.bundle" "$H/plosha" -b plosha-full-run || finish 13
+HEAD=$(sudo -u ubuntu git -C "$H/plosha" rev-parse HEAD)
+[ "$HEAD" = "$COMMIT" ] || { step "ERROR: bundle HEAD $HEAD != requested $COMMIT"; finish 13; }
+step "code at $HEAD"
+
+# (d) The benchmark, as the ubuntu user (run_benchmark_snp.sh uses sudo for
+# the root-only /dev/sev-guest under MODE=snp).
+step "running run_benchmark_snp.sh"
+sudo -u ubuntu -H env MODE="$MODE" PARALLEL_MODE="$PARALLEL_MODE" \
+  SNPGUEST="$SNPGUEST" bash -c "cd '$H/plosha' && bash run_benchmark_snp.sh --experiment all --epochs '$EPOCHS'" \
+  > "$H/run.log" 2>&1
+CODE=$?
+chown ubuntu:ubuntu "$H/run.log"
+
+# (e) + (f): package, wait for the pull, power off.
+finish "$CODE"

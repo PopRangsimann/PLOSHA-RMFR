@@ -3803,22 +3803,37 @@ behavior.
 \subsubsection{Experimental Setup}
 
 \textit{Testbed and Implementation.}
-The experimental platform comprises an Intel Core
-i5-10600 processor (6~cores, 12~threads, 3.30\,GHz)
-with hardware Intel SGX support, 14\,GB RAM, and
-Ubuntu 26.04~LTS.
+The experimental platform is an Amazon EC2
+\texttt{c6a.4xlarge} instance (AMD EPYC~7R13
+``Milan'', 16~vCPUs, 32\,GB RAM) running
+Ubuntu 24.04~LTS as an AMD SEV-SNP confidential
+virtual machine~\cite{ref43} at VMPL0.
 
 The prototype is implemented in C++17 with
 OpenSSL providing AES-256-GCM encryption,
 HMAC-SHA256 authentication, ECDSA signing, and
 2048-bit Paillier homomorphic aggregation.
 TEE-assisted ciphertext transformation executes
-inside a hardware Intel SGX enclave managed by
-Gramine~1.9. Enclave integrity is confirmed at
-startup through \texttt{/dev/attestation}; each
-run provenance record reports
-\texttt{execution\_mode: gramine-sgx} to certify
-hardware-backed execution.
+inside the SEV-SNP guest, whose memory is
+encrypted and integrity-protected by the AMD
+secure processor. At startup each run generates
+a process attestation key and requests an
+AMD-signed SNP attestation report through
+\texttt{/dev/sev-guest}; the report's
+\texttt{report\_data} field binds the SHA-512
+digest of that key. The run provenance record
+reports \texttt{execution\_mode: sev-snp} only
+when such a report is obtained, together with the
+launch measurement and guest policy (debugging
+disabled), and results are accepted only after
+every report is verified against the AMD
+VLEK$\rightarrow$ASVK$\rightarrow$ARK certificate
+chain. Under this threat model the guest
+operating system lies inside the trusted computing
+base, whereas the hypervisor and the cloud host
+do not. A \texttt{c6a.4xlarge} instance of the
+same type without SEV-SNP serves as the native
+reference.
 
 DMC maintains signed micro-slot checkpoints in
 storage independent of fog-node processes.
@@ -4672,6 +4687,11 @@ S. Long \emph{et al.},
 ``Fault-Tolerant Aware Task Offloading Based on Reinforcement Learning in Mobile Edge Computing,''
 \emph{IEEE Trans. Mobile Comput.},
 vol. 25, no. 5, pp. 6068--6082, May 2026.
+
+\bibitem{ref43}
+Advanced Micro Devices, Inc.,
+``AMD SEV-SNP: Strengthening VM isolation with integrity protection and more,''
+White Paper, Jan. 2020.
 
 
 

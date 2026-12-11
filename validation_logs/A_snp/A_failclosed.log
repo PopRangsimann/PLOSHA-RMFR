@@ -1,0 +1,6 @@
+18311 /home/ubuntu/plosha/schemes/plosha_rmfr/src/plosha_rmfr --experiment 1 --epochs 1 --dataset /home/ubuntu/plosha/dataset/plosha_dataset.csv --output /home/ubuntu/plosha/schemes/plosha_rmfr
+### A: fail-closed check (run WITHOUT sudo)
+[Provenance] SEV-SNP: cannot open /dev/sev-guest: Permission denied -> execution_mode=sev-snp-unverified
+execution_mode: sev-snp-unverified
+attestation_error: SEV-SNP: cannot open /dev/sev-guest: Permission denied
+run_metadata.txt

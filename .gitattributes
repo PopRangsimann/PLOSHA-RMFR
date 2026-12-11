@@ -1,4 +1,6 @@
 # Shell scripts must keep LF endings so they run on Linux (AWS) hosts
 *.sh text eol=lf
+# Cloud-init user-data templates are shell scripts too
+*.sh.tmpl text eol=lf
 # Compiled binaries are platform-specific; never normalise them
 *.pem binary

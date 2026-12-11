@@ -1,0 +1,30 @@
+### B: test_tee_hardware_snp.sh with snpguest + genuine VLEK present (must still FAIL)
+========================================
+  T8-SNP: AMD SEV-SNP hardware evidence
+  output_dir : /home/ubuntu/B_out
+  certs_dir  : /home/ubuntu/B_out/snp_certs
+  snpguest   : /home/ubuntu/snpguest
+  processor  : milan
+========================================
+
+[setup] tools and certificate chain
+  pass: snpguest: snpguest 0.11.0
+  pass: ARK + ASVK fetched from AMD KDS (milan)
+  pass: VLEK from host: /home/ubuntu/B_out/snp_certs/vlek.pem
+
+[exp1_ablation_aggregation]
+  FAIL: missing or empty /home/ubuntu/B_out/exp1_ablation_aggregation/snp_report.bin  [files]
+  FAIL: missing or empty /home/ubuntu/B_out/exp1_ablation_aggregation/snp_pubkey.der  [files]
+
+[exp2_scheduling_efficiency]
+  FAIL: missing or empty /home/ubuntu/B_out/exp2_scheduling_efficiency/snp_report.bin  [files]
+  FAIL: missing or empty /home/ubuntu/B_out/exp2_scheduling_efficiency/snp_pubkey.der  [files]
+
+[e] launch measurement identical across experiments
+  FAIL: (e) 0 measurements read for 2 directories, 0 distinct
+
+[negative] forged evidence must FAIL
+  FAIL: negative self-test cannot run: no directory passed the checks
+
+FAIL — 6 failure(s)
+exit=1

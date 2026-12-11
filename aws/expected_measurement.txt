@@ -1,0 +1,22 @@
+# Expected AMD SEV-SNP launch measurement for the PLOSHA-RMFR AWS run.
+# Read by schemes/plosha_rmfr/src/tests/test_tee_hardware_snp.sh check (i):
+# every snp_report.bin must carry exactly this measurement.
+#
+# STATUS: observed, not independently computed.
+#   Value read from the signed reports of the SEV-SNP validation run
+#   (validation_logs/A_snp, both experiment directories, identical value).
+#   date      : 2026-12-10
+#   region    : us-east-2
+#   instance  : c6a.4xlarge (16 vCPUs), --cpu-options AmdSevSnp=enabled,
+#               instance i-017ab0806253978ff
+#   AMI       : ami-05ae021d2a6f8d5a2 (Ubuntu 24.04)
+#
+# Not yet computed independently. The independent value comes from AWS's
+# released OVMF (github.com/aws/uefi, releases/<tag>/ovmf_img.fd, or a
+# reproducible `nix-build --pure` of that repo) and virtee/sev-snp-measure:
+#   sev-snp-measure --mode snp --vcpus=16 --vmm-type=ec2 --ovmf=ovmf_img.fd
+# (command form from the aws/uefi README). If that output equals the line
+# below, replace this STATUS block with the release tag, the ovmf_img.fd
+# SHA-256 and the exact command. If it differs, the firmware the instance
+# booted is not the released one and the measurement must not be trusted.
+measurement: 1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b
