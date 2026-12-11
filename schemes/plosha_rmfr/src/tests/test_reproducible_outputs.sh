@@ -10,12 +10,22 @@ DATASET="$(cd "$SRC_DIR/../../.." && pwd)/dataset/plosha_dataset.csv"
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
 (cd "$SRC_DIR" && make -s)
-"$SRC_DIR/plosha_rmfr" --calibrate "$WORK/cal.txt" --threads 3 >/dev/null
+# The 1-thread and 3-thread runs execute at the same time, so the machine
+# carries 4 busy threads throughout; the calibration is measured under that
+# same total load (the cost-model check compares against it).
+"$SRC_DIR/plosha_rmfr" --calibrate "$WORK/cal.txt" --threads 4 >/dev/null
+pids=()
 for t in 1 3; do
     mkdir -p "$WORK/t$t"
     "$SRC_DIR/plosha_rmfr" --experiment 3 --smoke --runs 3 --epochs 4 --threads "$t" \
-        --dataset "$DATASET" --calibration "$WORK/cal.txt" --output "$WORK/t$t" >/dev/null
+        --dataset "$DATASET" --calibration "$WORK/cal.txt" --output "$WORK/t$t" >"$WORK/t$t.log" 2>&1 &
+    pids+=($!)
 done
+st=0
+for i in 0 1; do
+    if ! wait "${pids[$i]}"; then st=1; cat "$WORK/t$([ $i = 0 ] && echo 1 || echo 3).log" >&2; fi
+done
+[ "$st" -eq 0 ] || { echo "a reproducibility run failed" >&2; exit 1; }
 python3 - "$WORK/t1" "$WORK/t3" <<'PY'
 import csv, glob, os, sys
 a, b = sys.argv[1], sys.argv[2]
