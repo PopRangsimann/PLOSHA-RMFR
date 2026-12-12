@@ -162,15 +162,19 @@ done
 # run_benchmark.sh): measured here, on this machine (the SNP guest under
 # MODE=snp, the native twin under MODE=native), never copied from another
 # one. Every experiment gets --calibration and stores a byte copy of it in its
-# signed results manifest. --calibrate measures with all logical cores busy
-# (its default --threads), the same total load as the experiment processes
-# below, whose --threads add up to nproc.
+# signed results manifest. --calibrate measures with LOAD_THREADS busy
+# threads, the same total load as the experiment processes below
+# (CONCURRENT processes x THREADS each), and the file must record it.
 CALIBRATION="$OUT/calibration_$MODE.txt"
+LOAD_THREADS=$(( THREADS * CONCURRENT ))
 "${RUN_AS[@]}" rm -f "$CALIBRATION"
-echo "  calibrating on $(hostname) -> $CALIBRATION"
-"${RUN_AS[@]}" "$SRC/plosha_rmfr" --calibrate "$CALIBRATION" > "$LOG_DIR/calibrate.log" 2>&1 \
+echo "  calibrating on $(hostname) with $LOAD_THREADS concurrent thread(s) -> $CALIBRATION"
+"${RUN_AS[@]}" "$SRC/plosha_rmfr" --calibrate "$CALIBRATION" --threads "$LOAD_THREADS" > "$LOG_DIR/calibrate.log" 2>&1 \
   || { echo "ERROR: calibration failed (see $LOG_DIR/calibrate.log)" >&2; exit 1; }
 "${RUN_AS[@]}" test -s "$CALIBRATION" || { echo "ERROR: $CALIBRATION not written" >&2; exit 1; }
+CAL_LOAD=$("${RUN_AS[@]}" awk '$1 == "load_threads" {print $2}' "$CALIBRATION")
+[ "$CAL_LOAD" = "$LOAD_THREADS" ] || {
+  echo "ERROR: calibration load_threads '$CAL_LOAD' != run load $LOAD_THREADS" >&2; exit 1; }
 
 # ---------------------------------------------------------
 # 2. PLOSHA-RMFR experiments

@@ -102,6 +102,15 @@ reject "retired EXPERIMENTS=1"   EXPERIMENTS=1 --
 reject "MODE=sgx"                MODE=sgx --
 reject "--threads above physical cores" -- --threads 4096
 reject "6 parallel x (cores/6 + 1) threads" -- --threads "$(( ($(lscpu -p=Core,Socket | grep -v '^#' | sort -u | wc -l) / 6) + 1 ))"
+# The calibration must be measured at the run's total load (processes x
+# threads per process); a calibration at all logical cores overstates costs.
+if grep -q -- '--calibrate "$CALIBRATION" --threads "$LOAD_THREADS"' "$ROOT_DIR/run_benchmark_snp.sh" \
+   && grep -q 'LOAD_THREADS=$(( THREADS \* CONCURRENT ))' "$ROOT_DIR/run_benchmark_snp.sh" \
+   && grep -q '\[ "$CAL_LOAD" = "$LOAD_THREADS" \]' "$ROOT_DIR/run_benchmark_snp.sh"; then
+    PASS "runner calibrates at processes x threads and checks load_threads in the file"
+else
+    FAIL "runner does not calibrate at the run's total load"
+fi
 if out=$(cd "$WORK" && bash "$ROOT_DIR/run_benchmark_snp.sh" --help 2>&1) && echo "$out" | grep -q -- '--experiment <1-6|all>'; then
     PASS "--help documents --experiment <1-6|all>"
 else
