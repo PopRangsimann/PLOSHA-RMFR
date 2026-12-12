@@ -12,12 +12,12 @@ Ground rules (from Peppo):
 
 | Step | Issue | What | Done when (short) |
 |---|---|---|---|
-| 1 | {{I1}} | Push the evidence-fix commits (bundle `handoff/evidence-fixes.bundle`, tip `25912f4`) and open a PR stacked on #13 | 25912f4 on origin, PR open, `run_tests.sh --no-sgx` 10/10 suites, 52/52 planted faults |
-| 2 | {{I2}} | Merge the PR stack in order: #7, #10, #11, #13, fix PR, then #9 (merge commits) | all six head commits are ancestors of `main` |
-| 3 | {{I3}} | Define `\sample` (tex line 2371) and fix 2 overfull boxes | latexmk exit 0, no undefined control sequence |
-| 4 | {{I4}} | Full Exp1-6 run on AWS SEV-SNP + native twin (c6a.4xlarge, us-east-2, ~7-12 h, ~$10-16) | `collect` ends `FULL RUN VERIFIED`, no instance left running |
-| 5 | {{I5}} | Figures and statistics from the AWS results | Exp1-6.pdf and expN_stats.csv present, plot script exit 0 |
-| 6 | {{I6}} | Flip the 2 PENDING-AWS traceability rows to MATCH; put AWS numbers into the paper | `verify_traceability.py` exit 0, 0 PENDING-AWS |
+| 1 | #14 | Push the evidence-fix commits (bundle `handoff/evidence-fixes.bundle`, tip `25912f4`) and open a PR stacked on #13 | 25912f4 on origin, PR open, `run_tests.sh --no-sgx` 10/10 suites, 52/52 planted faults |
+| 2 | #15 | Merge the PR stack in order: #7, #10, #11, #13, fix PR, then #9 (merge commits) | all six head commits are ancestors of `main` |
+| 3 | #16 | Define `\sample` (tex line 2371) and fix 2 overfull boxes | latexmk exit 0, no undefined control sequence |
+| 4 | #17 | Full Exp1-6 run on AWS SEV-SNP + native twin (c6a.4xlarge, us-east-2, ~7-12 h, ~$10-16) | `collect` ends `FULL RUN VERIFIED`, no instance left running |
+| 5 | #18 | Figures and statistics from the AWS results | Exp1-6.pdf and expN_stats.csv present, plot script exit 0 |
+| 6 | #19 | Flip the 2 PENDING-AWS traceability rows to MATCH; put AWS numbers into the paper | `verify_traceability.py` exit 0, 0 PENDING-AWS |
 
 The full issue texts are also in `handoff/issues/i1.md` ... `i6.md`.
 
