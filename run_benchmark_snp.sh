@@ -10,7 +10,8 @@
 #     process runs under sudo, because /dev/sev-guest is root-only, and writes
 #     snp_report.bin + snp_pubkey.der into its experiment directory; the
 #     outputs are chowned back afterwards.
-#  3. Runs the baselines exactly as run_benchmark.sh does, then the plots.
+#  3. Draws the Exp1-6 figures and runs the statistical analysis from the
+#     results of stage 2 (the baselines are variants inside the same engine).
 #  4. Runs the verification tests (run_tests.sh --snp-only under MODE=snp).
 #
 #  Usage: run_benchmark_snp.sh [options]   (options are passed to plosha_rmfr)
@@ -35,7 +36,6 @@
 #                   parallel, each with its own log and cores/N threads.
 #                   threads: one process at a time with all physical cores (a single
 #                   --experiment all process when all six are selected).
-#    RUN_BASELINES  1 (default) | 0   0 runs PLOSHA-RMFR and its checks only
 #    SNPGUEST       snpguest binary (default: PATH, then ~/snpguest/...)
 # ==========================================================================
 set -euo pipefail
@@ -48,7 +48,6 @@ LOG_DIR="$ROOT_DIR/logs/$(date -u +%Y-%m-%dT%H%M%SZ)"
 
 MODE="${MODE:-snp}"
 PARALLEL_MODE="${PARALLEL_MODE:-experiments}"
-RUN_BASELINES="${RUN_BASELINES:-1}"
 
 case "$MODE" in snp|native) ;; *) echo "ERROR: MODE must be snp or native" >&2; exit 1;; esac
 case "$PARALLEL_MODE" in experiments|threads) ;; *)
@@ -57,6 +56,7 @@ case "$PARALLEL_MODE" in experiments|threads) ;; *)
 # silently running a different configuration.
 [ -z "${EPOCHS:-}" ] || { echo "ERROR: EPOCHS is no longer read; use --epochs (see --help)" >&2; exit 1; }
 [ -z "${EXPERIMENTS:-}" ] || { echo "ERROR: EXPERIMENTS is no longer read; use --experiment (see --help)" >&2; exit 1; }
+[ -z "${RUN_BASELINES:-}" ] || { echo "ERROR: RUN_BASELINES is no longer read; the baselines run inside the engine" >&2; exit 1; }
 
 # Paper experiment -> output directory (experimentDir() in experiments.cpp;
 # same names as PLOSHA_EXP_DIRS in run_benchmark.sh).
@@ -231,113 +231,20 @@ if [ "$MODE" = "native" ]; then
 fi
 
 # ---------------------------------------------------------
-# 3. Baselines and plots (same as run_benchmark.sh)
+# 3. Figures and statistics
 # ---------------------------------------------------------
-if [ "$RUN_BASELINES" = "1" ]; then
-echo "[3/4] Baselines..."
-# ---------------------------------------------------------
-# 2. Fault-Tolerant Workflow — Ref[37]
-# ---------------------------------------------------------
-echo "[3/6] Fault-Tolerant Workflow (Ref[37])..."
-cd "$ROOT_DIR/schemes/fault_tolerant_workflow/src"
-make clean && make
-./ftworkflow --experiment all --dataset "$DATASET_PATH"
-echo "✔ FT-Workflow complete."
-
-# ---------------------------------------------------------
-# 3. Robust IIoT — Ref[24]
-# ---------------------------------------------------------
-echo "[4/6] Robust IIoT (Ref[24])..."
-cd "$ROOT_DIR/schemes/robust_iiot/src"
-make clean && make
-mkdir -p ../exp4_loss_exposure
-./exp5_loss_exposure
-echo "✔ Robust IIoT complete."
-
-# ---------------------------------------------------------
-# 4. FedDQN — Ref[22]
-# ---------------------------------------------------------
-echo "[5/6] FedDQN (Ref[22])..."
-cd "$ROOT_DIR/schemes/fed_dqn/src"
-make clean && make
-mkdir -p ../exp3_failure_rate ../exp2_scheduling_efficiency
-./exp4_failure_rate
-./exp9_scheduling_efficiency
-echo "✔ FedDQN complete."
-
-# ---------------------------------------------------------
-# 5. FT-Serverless Edge — Ref[38], 10 seeds per point
-# ---------------------------------------------------------
-echo "[6/6] FT-Serverless Edge (Ref[38])..."
-cd "$ROOT_DIR/schemes/ft_serverless_edge/src"
-make clean && make
-
-NUM_SEEDS=30
-BASE_SEED=12345
-
-run_avg() {
-  local exp=$1 var=$2; shift 2
-  local sum1=0 sum2=0 sum3=0
-  for s in $(seq $BASE_SEED $((BASE_SEED + NUM_SEEDS - 1))); do
-    local line m1 m2 m3
-    line=$(./ft_serverless_sim --experiment "$exp" --variable "$var" \
-             --seed "$s" "$@" --dataset "$DATASET_PATH")
-    m1=$(echo "$line" | awk -F',' '{print $2}')
-    m2=$(echo "$line" | awk -F',' '{print $3}')
-    m3=$(echo "$line" | awk -F',' '{print $4}')
-    sum1=$(echo "$sum1 + ${m1:-0}" | bc -l)
-    sum2=$(echo "$sum2 + ${m2:-0}" | bc -l)
-    sum3=$(echo "$sum3 + ${m3:-0}" | bc -l)
-  done
-  printf "%s,%.6f,%.6f,%.6f\n" "$var" \
-    "$(echo "$sum1 / $NUM_SEEDS" | bc -l)" \
-    "$(echo "$sum2 / $NUM_SEEDS" | bc -l)" \
-    "$(echo "$sum3 / $NUM_SEEDS" | bc -l)"
-}
-
-mkdir -p ../exp3_failure_rate ../exp4_loss_exposure \
-         ../exp5_recovery_comm ../exp2_scheduling_efficiency
-
-echo "variable_value,primary_metric,secondary_metric_1,secondary_metric_2" \
-  > ../exp3_failure_rate/results.csv
-for v in 0.02 0.04 0.06 0.08 0.10 0.12 0.14 0.16 0.18 0.20 0.25 0.30 0.35; do
-  run_avg 4 "$v" >> ../exp3_failure_rate/results.csv
-done
-
-echo "variable_value,primary_metric,secondary_metric_1,secondary_metric_2" \
-  > ../exp4_loss_exposure/results.csv
-for v in 1 2 3 4 5 6 7 8 9 10 12 14 16 18 20; do
-  run_avg 5 "$v" >> ../exp4_loss_exposure/results.csv
-done
-
-echo "variable_value,primary_metric,secondary_metric_1,secondary_metric_2" \
-  > ../exp5_recovery_comm/results.csv
-for v in 1 2 3 4 5 6 7 8 9 10; do
-  run_avg 6 "$v" >> ../exp5_recovery_comm/results.csv
-done
-
-echo "num_fog_nodes,scheduling_latency_ms,workload_imbalance" \
-  > ../exp2_scheduling_efficiency/results.csv
-for v in 5 10 15 20 25 30 35 40 45 50; do
-  line=$(./ft_serverless_sim --experiment 9 --variable "$v" \
-           --cloudlets "$v" --sensors 12600 --seed "$BASE_SEED" \
-           --dataset "$DATASET_PATH")
-  sched_lat=$(echo "$line" | awk -F',' '{print $2}')
-  imbalance=$(echo "$line"  | awk -F',' '{print $3}')
-  printf "%s,%.6f,%.6f\n" "$v" "${sched_lat:-0}" "${imbalance:-0}" \
-    >> ../exp2_scheduling_efficiency/results.csv
-done
-echo "✔ FT-Serverless Edge complete."
-
-# ---------------------------------------------------------
-# Plots
-# ---------------------------------------------------------
-cd "$ROOT_DIR/plots"
-python3 generate_plots.py
-cd "$ROOT_DIR"
-else
-  echo "[3/4] Baselines skipped (RUN_BASELINES=0)"
-fi
+# The baselines Ref. [22], [24], [37], [38] are variants inside the common
+# engine (tex 3840-3847), so stage 2 already produced their results next to
+# PLOSHA-RMFR's. The figures and the statistical analysis read only those
+# files; a missing file or column is an error.
+echo "[3/4] Figures and statistics..."
+FIG_DIR="$ROOT_DIR/plots/output/$MODE"
+STATS_DIR="$OUT/stats_$MODE"
+python3 "$ROOT_DIR/plots/plot_experiments.py" --results "$OUT" --out "$FIG_DIR" --exp $EXPERIMENTS \
+  > "$LOG_DIR/plots.log" 2>&1 || { echo "ERROR: figures failed (see $LOG_DIR/plots.log)" >&2; exit 1; }
+python3 "$ROOT_DIR/plots/stats.py" --results "$OUT" --out "$STATS_DIR" --exp $EXPERIMENTS \
+  > "$LOG_DIR/stats.log" 2>&1 || { echo "ERROR: statistics failed (see $LOG_DIR/stats.log)" >&2; exit 1; }
+echo "  figures -> $FIG_DIR, statistics -> $STATS_DIR"
 
 # ---------------------------------------------------------
 # 4. Verification

@@ -3,8 +3,8 @@
 # and proves that the SNP runner and checks are consistent and that the
 # checks are not false positives. Hard checks only: any failure exits 1.
 #
-#   [1] run_benchmark_snp.sh runs the baselines exactly as run_benchmark.sh
-#       (byte-identical block), and every script maps the six experiments to
+#   [1] run_benchmark_snp.sh draws figures and statistics from the engine
+#       results (no standalone baselines), and every script maps the six experiments to
 #       the same directories as experimentDir() in experiments.cpp
 #   [2] run_benchmark_snp.sh rejects bad options and the retired EPOCHS /
 #       EXPERIMENTS variables before it builds or runs anything
@@ -43,21 +43,41 @@ echo "========================================"
 echo ""
 echo "[1] runner consistency"
 # ---------------------------------------------------------
-block() { sed -n '/^# 2\. Fault-Tolerant Workflow/,/^python3 generate_plots\.py/p' "$1"; }
-A_BLOCK=$(block "$ROOT_DIR/run_benchmark.sh")
-B_BLOCK=$(block "$ROOT_DIR/run_benchmark_snp.sh")
-if [ "$(echo "$A_BLOCK" | grep -c .)" -lt 50 ]; then
-    FAIL "baseline block of run_benchmark.sh not found (markers moved?)"
-elif [ "$A_BLOCK" = "$B_BLOCK" ]; then
-    PASS "baseline block identical to run_benchmark.sh ($(echo "$A_BLOCK" | wc -l) lines)"
-else
-    FAIL "baseline block differs from run_benchmark.sh:"
-    diff <(echo "$A_BLOCK") <(echo "$B_BLOCK") >&2
-fi
-# Planted fault: a one-character change to the copy must be seen.
-MUT=$(echo "$B_BLOCK" | sed '0,/--experiment all/s//--experiment al/')
-[ "$MUT" != "$A_BLOCK" ] && PASS "planted change in the baseline block is detected" \
-    || FAIL "planted change in the baseline block was not detected"
+# The baselines are variants inside the common engine (tex 3840-3847): the
+# runner must not build or run the old standalone baseline programs, and its
+# figures and statistics must come from plot_experiments.py and stats.py.
+stage3() { sed -n '/^# 3\. Figures and statistics/,/^# 4\. Verification/p' "$1"; }
+check_stage3() {  # check_stage3 <stage 3 text>: prints the first violation
+    local b=$1
+    [ "$(echo "$b" | grep -c .)" -ge 10 ] || { echo "stage 3 not found (markers moved?)"; return; }
+    for old in fault_tolerant_workflow robust_iiot fed_dqn ft_serverless_edge generate_plots.py; do
+        echo "$b" | grep -q "$old" && { echo "still runs $old"; return; }
+    done
+    echo "$b" | grep -q 'plots/plot_experiments.py" --results "$OUT"' || { echo "no plot_experiments.py on \$OUT"; return; }
+    echo "$b" | grep -q 'plots/stats.py" --results "$OUT"' || { echo "no stats.py on \$OUT"; return; }
+    echo "$b" | grep -q 'figures failed' && echo "$b" | grep -q 'statistics failed' || { echo "a failing plot or stats step is not fatal"; return; }
+}
+# Every third-party module the figure and statistics scripts import must be
+# installed by the instance's user-data (python3-<module>), or stage 3 fails
+# hours into the AWS run.
+missing=""
+for m in $(grep -hoE '^(import|from) [a-zA-Z_]+' "$ROOT_DIR/plots/plot_experiments.py" "$ROOT_DIR/plots/stats.py" \
+           | awk '{print $2}' | sort -u); do
+    python3 -c "import sys; sys.exit(0 if '$m' in sys.stdlib_module_names else 1)" && continue
+    grep -qE "python3-$m( |\\|$)" "$ROOT_DIR/aws/user_data.sh.tmpl" || missing="$missing $m"
+done
+[ -z "$missing" ] && PASS "user-data installs every module the figure and statistics scripts import" \
+    || FAIL "user-data does not install python3 module(s):$missing"
+S3=$(stage3 "$ROOT_DIR/run_benchmark_snp.sh")
+v=$(check_stage3 "$S3")
+[ -z "$v" ] && PASS "stage 3 draws the figures and statistics from the engine results, no standalone baselines" \
+    || FAIL "stage 3: $v"
+# Planted faults: the old standalone baseline call, or a dropped stats step, must be seen.
+v=$(check_stage3 "$S3
+cd \"\$ROOT_DIR/schemes/fed_dqn/src\"")
+[ -n "$v" ] && PASS "planted standalone baseline call is detected ($v)" || FAIL "planted standalone baseline call not detected"
+v=$(check_stage3 "$(echo "$S3" | grep -v 'plots/stats.py')")
+[ -n "$v" ] && PASS "planted missing stats step is detected ($v)" || FAIL "planted missing stats step not detected"
 
 CPP_DIRS=$(sed -n '/^std::string experimentDir(int e)/,/^}/p' "$SRC_DIR/experiments.cpp" \
            | grep -o 'return "exp[0-9]_[a-z]*"' | cut -d'"' -f2 | tr '\n' ' ')
@@ -83,7 +103,7 @@ reject() {  # reject <description> <env...> -- <args...>
     local desc=$1; shift
     local envs=(); while [ "$1" != "--" ]; do envs+=("$1"); shift; done; shift
     local out rc
-    out=$(cd "$WORK" && env MODE=native RUN_BASELINES=0 "${envs[@]}" \
+    out=$(cd "$WORK" && env MODE=native "${envs[@]}" \
           bash "$ROOT_DIR/run_benchmark_snp.sh" "$@" 2>&1); rc=$?
     if [ $rc -ne 0 ] && echo "$out" | grep -q '^ERROR:' && ! echo "$out" | grep -q 'PLOSHA-RMFR build'; then
         PASS "$desc -> $(echo "$out" | grep -m1 '^ERROR:')"
@@ -100,6 +120,7 @@ reject "unknown --foo"           -- --foo
 reject "retired EPOCHS=5"        EPOCHS=5 --
 reject "retired EXPERIMENTS=1"   EXPERIMENTS=1 --
 reject "MODE=sgx"                MODE=sgx --
+reject "retired RUN_BASELINES=0"   RUN_BASELINES=0 --
 reject "--threads above physical cores" -- --threads 4096
 reject "6 parallel x (cores/6 + 1) threads" -- --threads "$(( ($(lscpu -p=Core,Socket | grep -v '^#' | sort -u | wc -l) / 6) + 1 ))"
 # The calibration must be measured at the run's total load (processes x

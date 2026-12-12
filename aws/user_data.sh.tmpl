@@ -60,7 +60,7 @@ export DEBIAN_FRONTEND=noninteractive
 step "installing packages"
 apt-get update -qq || finish 10
 apt-get install -y -qq build-essential libssl-dev git pkg-config bc \
-  python3 python3-matplotlib python3-numpy python3-pandas \
+  python3 python3-matplotlib python3-numpy python3-pandas python3-scipy \
   rustc-1.91 cargo-1.91 || finish 10
 
 if [ "$MODE" = "snp" ]; then
