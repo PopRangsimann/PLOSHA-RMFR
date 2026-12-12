@@ -1,0 +1,1492 @@
+================================================================
+  PLOSHA-RMFR Claim Verification — Evidence Log
+================================================================
+timestamp : 2026-12-11T171855Z
+git_commit: d72ee1e67dd93101913d518ddaa356ffe34e8d76
+dirty     : no
+hostname  : vm
+kernel    : 6.18.44-fc-v1523
+gramine   : run_tests.sh: line 54: gramine-sgx: command not found
+not found
+log_file  : /home/user/wt/schemes/plosha_rmfr/test_evidence/2026-12-11T171855Z.log
+================================================================
+
+================================================================
+  T2: Paper equations (Phase II-V) vs hand-computed values
+================================================================
+
+[Phase II: EWMA, Cap, FE, Risk, Status (tex 916-1038)]
+  pass: EWMA W (|0.32 - 0.32| < 1e-12)
+  pass: EWMA Q (|0.34 - 0.34| < 1e-12)
+  pass: EWMA L (|0.12 - 0.12| < 1e-12)
+  pass: EWMA Rel (|0.97 - 0.97| < 1e-12)
+  pass: Cap (|0.472 - 0.472| < 1e-12)
+  pass: FE (|0.04 - 0.04| < 1e-12)
+  pass: Risk (|0.3328 - 0.3328| < 1e-12)
+  pass: predict() uses Cap/FE/Risk (|0.3328 - 0.3328| < 1e-12)
+  pass: unavailable -> Cap 0, FE 1, Risk 1
+  pass: stale telemetry -> Cap 0, Risk 1
+  pass: Status Unavailable
+  pass: Status Critical at Risk == tau_r
+  pass: Status Stable below tau_r
+  pass: NoRisk Cap ignores Rel (|0.59 - 0.59| < 1e-12)
+  pass: NoRisk Risk = 1 - Cap (|0.41 - 0.41| < 1e-12)
+
+[Phase III: a, b, J, closed-form m* (tex 1099-1163)]
+  pass: a with Cap 0.5 (|5.5 - 5.5| < 1e-12)
+  pass: a uses c0 floor (|21.5 - 21.5| < 1e-12)
+  pass: Risk-Only a (|3.5 - 3.5| < 1e-12)
+  pass: b = Risk beta_rec N (|150 - 150| < 1e-12)
+  pass: J(m) = a m + b/m (|16 - 16| < 1e-12)
+  pass: b = 0 -> m* = 1 (1 == 1)
+  pass: sqrt(b/a) = 4 exactly (4 == 4)
+  pass: tie resolved toward smaller m (3 == 3)
+  pass: second tie case (4 == 4)
+  pass: third tie case (5 == 5)
+  pass: ceil wins when strictly lower (4 == 4)
+  pass: clipped to m_max (16 == 16)
+  pass: clipped to 1 (1 == 1)
+  pass: closed form equals brute-force argmin on 20000 random (a, b) (0 == 0)
+  pass: V_op = 1 when nothing is due (|1 - 1| < 1e-12)
+  pass: V_op = |R cap E_cp| / |E_cp| (|0.75 - 0.75| < 1e-12)
+
+[Phase IV: Phi, RU, B, Mode, guards, candidates, Rel (tex 1524-2024)]
+  pass: Phi = 1 when owner unavailable
+  pass: Phi = 1 when V_op < tau_v
+  pass: Phi = 0 at V_op == tau_v
+  pass: RU (|0.275 - 0.275| < 1e-12)
+  pass: RU = 1 for unavailable owner (|1 - 1| < 1e-12)
+  pass: B when unavailable
+  pass: B when RU >= tau_3
+  pass: B when Rel <= tau_f
+  pass: no B otherwise
+  pass: B -> Failover first
+  pass: Phi -> MicroRecovery
+  pass: RU >= tau_1 -> Delegation
+  pass: else Normal
+  pass: tau_1 <= RU < tau_2 -> Standby
+  pass: tau_2 <= RU < tau_3 -> Active
+  pass: RU >= tau_3 is not delegation
+  pass: first activation allowed
+  pass: cooldown blocks
+  pass: after cooldown allowed
+  pass: budget B_max blocks
+  pass: active recovery blocks
+  pass: deadline blocks
+  pass: emergency bypasses cooldown and active flag
+  pass: B_fail blocks
+  pass: activation bound (5 == 5)
+  pass: bound limited by cooldown (5 == 5)
+  pass: eligible candidate
+  pass: not attested
+  pass: stale
+  pass: Cap < c_min
+  pass: Rel <= tau_f
+  pass: Risk >= tau_r
+  pass: candidate utility (|0.66 - 0.66| < 1e-12)
+  pass: Rel update, full execution (|0.65 - 0.65| < 1e-12)
+  pass: Rel update, partial (|0.41 - 0.41| < 1e-12)
+  pass: outage -> Y = 0 (|0.35 - 0.35| < 1e-12)
+
+[Phase V: AFLTO (tex 2122-2221)]
+  pass: Hist(0) = 1 (1 == 1)
+  pass: Score (|0.85 - 0.85| < 1e-12)
+  pass: Hist(t+1) (|0.97 - 0.97| < 1e-12)
+  pass: Score* (|0.922 - 0.922| < 1e-12)
+  pass: error e(t) (|0.109333 - 0.109333| < 1e-12)
+  pass: this case has a positive error outside the deadband
+  pass: tau[0] moves by D mu e (interior) (|0.802187 - 0.802187| < 1e-12)
+  pass: tau[1] moves by D mu e (interior) (|0.447813 - 0.447813| < 1e-12)
+  pass: tau[2] moves by D mu e (interior) (|0.197813 - 0.197813| < 1e-12)
+  pass: tau[3] moves by D mu e (interior) (|0.297813 - 0.297813| < 1e-12)
+  pass: tau[4] moves by D mu e (interior) (|0.597813 - 0.597813| < 1e-12)
+  pass: tau[5] moves by D mu e (interior) (|0.202187 - 0.202187| < 1e-12)
+  pass: deadband zeroes small errors (0 == 0)
+  pass: no movement inside deadband (|0.8 - 0.8| < 1e-12)
+  pass: no movement inside deadband (|0.45 - 0.45| < 1e-12)
+  pass: no movement inside deadband (|0.2 - 0.2| < 1e-12)
+  pass: no movement inside deadband (|0.3 - 0.3| < 1e-12)
+  pass: no movement inside deadband (|0.6 - 0.6| < 1e-12)
+  pass: no movement inside deadband (|0.2 - 0.2| < 1e-12)
+  pass: projection tau_1 (|0.375 - 0.375| < 1e-09)
+  pass: projection tau_2 (|0.425 - 0.425| < 1e-09)
+  pass: projection tau_3 (|0.6 - 0.6| < 1e-09)
+  pass: projection always lands in T (0 == 0)
+  pass: no sampled feasible point is closer than the projection (0 == 0)
+  pass: initial thresholds are in T
+
+[Configured weights satisfy the paper's constraints]
+  pass: omega sum to 1 (|1 - 1| < 1e-12)
+  pass: eta sum to 1 (|1 - 1| < 1e-12)
+  pass: alpha in (0,1)
+  pass: rho sum to 1 (|1 - 1| < 1e-12)
+  pass: alpha_c,r,k sum to 1 (|1 - 1| < 1e-12)
+  pass: lambda sum to 1 (|1 - 1| < 1e-12)
+  pass: beta_r in [0,1)
+  pass: AFLTO omega sum to 1 (|1 - 1| < 1e-12)
+  pass: kappa sum to 1 (|1 - 1| < 1e-12)
+  pass: lower tau_v > 0, delta > 0
+
+[Status reports, assessment scope, key use, commit (tex 622-623, 831-866, 1029-1046, 4431-4433)]
+  pass: [SR] message is STAT, i, e, q, t, W, Q in order (no L: the KRM measures it)
+  pass: [SR] fields are big-endian in order i, e, q
+  pass: [SR] W is covered by the signed message
+  pass: [SR] current epoch, new q, fresh, in range: accepted
+  pass: [SR] e != e_cur rejected
+  pass: [SR] q = q_last rejected as replay
+  pass: [SR] q < q_last rejected as replay
+  pass: [SR] older than the freshness window rejected
+  pass: [SR] timestamp in the future rejected
+  pass: [SR] Q > 1 rejected (RangeValid)
+  pass: [SR] W < 0 rejected (RangeValid)
+  pass: [ASSESS] stable nodes are not assessed
+  pass: [ASSESS] critical and unavailable nodes are assessed
+  pass: [KEYUSE] fresh key usable
+  pass: [KEYUSE] below half the limit usable
+  pass: [KEYUSE] rotated at half the limit
+  pass: [KEYUSE] refused at the limit
+  pass: [KEYUSE] limit within the AES-GCM 2^32 random-nonce bound
+  pass: [COMMIT] frozen at or before the deadline commits
+  pass: [COMMIT] frozen 0.5 s after the deadline does not commit
+  pass: [COMMIT] never frozen does not commit
+
+PASS
+>> RESULT: PASS
+
+================================================================
+  T3: Cryptographic layer (Paillier, AES-GCM, HMAC, ECDSA)
+================================================================
+
+[Paillier g = n + 1, 2048-bit, BPV blinding]
+  pass: modulus is 2048 bits (2048 == 2048)
+  pass: ciphertext in Z_{n^2} is 512 bytes (512 == 512)
+  pass: Dec(Enc(m)) = m for 200 random readings (0 == 0)
+  pass: 300 encryptions of 42 are pairwise distinct (300 == 300)
+  pass: ciphertext is blinded (not 1 + m n)
+  pass: Dec(prod of 500 ciphertexts) = sum of readings (16638861 == 16638861)
+  pass: identity decrypts to 0 (0 == 0)
+
+[Plaintext range |E| d_max < n_P (tex 686-696, 2625-2634)]
+  pass: [RANGE] 10^6 reports of d_max fit a 2048-bit n_P
+  pass: [RANGE] 2^80 < n_P (96-bit key) is admitted
+  pass: [RANGE] 2^126 >= n_P (96-bit key) is refused
+  pass: [RANGE] getU32 reads little-endian (84148994 == 84148994)
+  pass: [RANGE] getU32 past the end throws
+
+[AES-256-GCM with AAD and nonce = prefix(32) || counter(64)]
+  pass: nonce layout is prefix || counter, big-endian
+  pass: ciphertext || 16-byte tag (20 == 20)
+  pass: decrypts with the right key, nonce, AAD
+  pass: wrong AAD (context) rejected
+  pass: tampered ciphertext rejected
+  pass: wrong nonce rejected
+  pass: wrong key rejected
+
+[HMAC-SHA256 (RFC 4231 test case 2)]
+  pass: matches RFC 4231 vector
+  pass: constantTimeEqual detects a difference
+
+[ECDSA P-256 signatures and attestation certificate]
+  pass: valid signature verifies
+  pass: modified message rejected
+  pass: other key rejected
+  pass: 200 signatures are all 64 bytes (r || s, independent of the nonce)
+  pass: flipped bit in s rejected
+  pass: truncated signature rejected
+  pass: sign/verify counted once each, with message bytes
+  pass: nothing else counted (2 == 2)
+  pass: [OPS] part removed by operation counts
+  pass: [OPS] part + rest = whole
+  pass: [OPS] negative operation count difference refused
+  pass: node key certified by attestation key
+  pass: attestation key DER exported for TEE binding
+
+PASS
+>> RESULT: PASS
+
+================================================================
+  T4: End-to-end engine and Exp1-6 configuration
+================================================================
+
+[Credential and commitment checks refuse tampered inputs (tex 1776-1781, 2097-2099, 2802-2812)]
+  pass: [CRED] valid delegation credential accepted
+  pass: [CRED] tampered credential refused
+  pass: [CRED] credential signed by another key refused
+  pass: [CRED] credential for another recipient refused
+  pass: [CRED] stale generation refused
+  pass: [CRED] expired credential refused (t >= t_exp)
+  pass: [CRED] recovery credential checks recipient, generation and expiry at its own offsets
+  pass: [CMT] commitment under a stale generation refused
+  pass: [CMT] commitment not signed by the KRM refused
+  pass: [CMT] valid commitment accepted
+  pass: [CMT] second commitment for the same domain-epoch refused
+
+[Signed DSP, delegation credential, FSM and commitment carry every tex field (tex 1765-1781, 1903-1912, 2081-2090)]
+  pass: [DSP-FIELDS] DSP signs i, e, g, h, m*, Ref(CP), Pred_l (Cap, FE, Risk) and t_exp (0 == 0)
+  pass: [DEL-FIELDS] credential binds domain, recipient, epoch, generation, key version, slots and expiry
+  pass: [FSM-FIELDS] FSM signs i, e, g, M and every Ref(CP) = (k, version, H(CP)) (0 == 0)
+  pass: [FSM] valid FSM accepted
+  pass: [FSM] FSM not signed by the KRM refused
+  pass: [FSM] FSM for another domain, epoch or generation refused
+  pass: [CMT-FIELDS] commitment signs i, e, g, Owner, h, C_final, R_final, V_rec, Mode, Rel and RecStatus
+
+[Calibration file round-trip and validation]
+  pass: calibration survives write/read bit-exactly
+  pass: zero primitive cost is rejected
+  pass: negative per-byte cost is rejected
+  pass: beta_rec = 0 is rejected
+  pass: missing entry is rejected
+  pass: calibration for another key size is rejected
+  pass: load_threads = 0 is rejected
+  pass: fractional load_threads is rejected
+  pass: calibration without load_threads is rejected
+  pass: calibration under 2 concurrent threads is valid and records its load
+  pass: load_threads survives write/read
+  pass: Phase III betas are a deterministic function of the cost model
+
+[Reproducibility: same seed and calibration give identical runs on any thread]
+  pass: every epoch metric bit-identical (0 differ)
+  pass: same admissions (8000 == 8000)
+  pass: same failovers (7 == 7)
+  pass: same modeled CPU (1074.32 == 1074.32)
+  pass: cost model accounts for measured CPU (ratio 0.894798)
+
+[Failure-free Full PLOSHA: exact sums, full coverage]
+  pass: 5 domains x 4 epochs (20 == 20)
+  pass: every aggregate decrypted (20 == 20)
+  pass: E_sum = 0 for all aggregates (0 == 0)
+  pass: N = sensors x R x epochs (4000 == 4000)
+  pass: every report admitted once (4000 == 4000)
+  pass: R subset E, disjoint slots (0 == 0)
+  pass: no failover without failures (0 == 0)
+  pass: V_rec = 1 in every epoch (1 == 1)
+  pass: A_complete = 1 (1 == 1)
+  pass: E_sum = 0 (0 == 0)
+  pass: adaptive m* within [1, 16]
+  pass: no recovery traffic (0 == 0)
+  pass: data and coordination bytes measured
+  pass: b_data = reports x serialized envelope size (|92000 - 92000| < 1e-06)
+  pass: checkpoints stored in the cloud
+
+[Fixed-m and burst schedule are applied (Exp2 burst regression)]
+  pass: Fixed m = 8 every epoch (8 == 8)
+  pass: Fixed m = 8 every epoch (max) (8 == 8)
+  pass: burst x1.5 gives 3 reports per sensor from epoch 2 (5000 == 5000)
+  pass: non-integer report rate is rejected, not truncated
+
+[Node outage with DMC: checkpoint reuse, fenced failover, full recovery]
+  pass: one crash per epoch (4 == 4)
+  pass: every owner outage triggers a failover (3 for 3)
+  pass: E_sum = 0 after recovery (0 == 0)
+  pass: all reports recovered (retransmission on) (1 == 1)
+  pass: no recovery deadline miss (0 == 0)
+  pass: G_reuse >= 0.6 with m = 8 at mid-epoch
+  pass: N_rec = N_due - N_cp (|25.3333 - 25.3333| < 1e-09)
+  pass: detection latency within heartbeat timeout bounds (2229.16 ms)
+  pass: recovery traffic measured
+  pass: activation bound holds
+  pass: owner outages recorded
+  pass: every owner outage has an allowed outcome (3 == 3)
+  pass: no owner outage left unexplained (0 == 0)
+  pass: owner outages end in a fenced failover (3 == 3)
+  pass: rejected reports only at reassigned slots or crashed nodes (0 == 0)
+
+[Timing robustness: outage recovery holds for CPU 0.5x-1.3x the reference speed]
+  pass: all reports recovered at CPU scale 0.5 with DMC (1 == 1)
+  pass: outcomes explained at CPU scale 0.5 (0 == 0)
+  pass: all reports recovered at CPU scale 0.5 without DMC (1 == 1)
+  pass: outcomes explained at CPU scale 0.5 (0 == 0)
+  pass: all reports recovered at CPU scale 0.6 with DMC (1 == 1)
+  pass: outcomes explained at CPU scale 0.6 (0 == 0)
+  pass: all reports recovered at CPU scale 0.6 without DMC (1 == 1)
+  pass: outcomes explained at CPU scale 0.6 (0 == 0)
+  pass: all reports recovered at CPU scale 0.8 with DMC (1 == 1)
+  pass: outcomes explained at CPU scale 0.8 (0 == 0)
+  pass: all reports recovered at CPU scale 0.8 without DMC (1 == 1)
+  pass: outcomes explained at CPU scale 0.8 (0 == 0)
+  pass: all reports recovered at CPU scale 1.2 with DMC (1 == 1)
+  pass: outcomes explained at CPU scale 1.2 (0 == 0)
+  pass: all reports recovered at CPU scale 1.2 without DMC (1 == 1)
+  pass: outcomes explained at CPU scale 1.2 (0 == 0)
+  pass: all reports recovered at CPU scale 1.3 with DMC (1 == 1)
+  pass: outcomes explained at CPU scale 1.3 (0 == 0)
+  pass: all reports recovered at CPU scale 1.3 without DMC (1 == 1)
+  pass: outcomes explained at CPU scale 1.3 (0 == 0)
+
+[Route-update race: reports lost at a crashed writer are all resent]
+  pass: rejections at restarted or reassigned writers exercised (15)
+  pass: every rejected report is at a restarted node or a reassigned slot (0 == 0)
+  pass: enough failovers exercised (212)
+  pass: every report lost at a crashed writer was resent (route-update race) (0 == 0)
+  pass: [DUP] resent reports already included are rejected as duplicates (27777)
+  pass: E_sum = 0 with duplicates resent (0 == 0)
+
+[Stale route at a live node: rejection explained by the slot reassignment]
+  pass: reports rejected at a live node whose slot was reassigned (15)
+  pass: every rejected report is at a restarted node or a reassigned slot (stale route at a live node) (0 == 0)
+  pass: every report lost at a crashed writer was resent (stale route at a live node) (0 == 0)
+
+[U_due after a crash covers slots delegated away on a stale route]
+  pass: delegations (11) and failovers (17) exercised
+  pass: reports lost on a stale route at a crashed owner were resent via U_due (48)
+  pass: every report lost at a crashed writer was resent (stale delegated route) (0 == 0)
+
+[Delegation credential refused after a failover: slots return to the current owner]
+  pass: stale delegation credential refused by its recipient (1)
+  pass: every report lost at a crashed writer was resent (refused delegation) (0 == 0)
+
+[Delegation under burst and degraded nodes]
+  pass: degraded owners delegate
+  pass: rejections only at reassigned slots (delegation) (0 == 0)
+  pass: E_sum = 0 with delegated slots (0 == 0)
+  info: b_del 15506 B, b_rec 113630 B, failovers 0, micro-recoveries 13
+  pass: [B_DEL] delegation traffic is part of B_rec (b_rec 113630 = other + b_del 15506)
+  pass: [DEL-CRED] recipients verified the delegation credentials (1 of 1)
+
+[Paper protocol checks inside the engine]
+  pass: [SR] KRM accepted signed status reports, none replayed or out of range (491)
+  pass: [ASSESS] stable owners are not assessed periodically (428 skipped)
+  pass: [ASSESS] critical or unavailable owners are assessed
+  pass: [RANGE] every manifest passed |E| d_max < n_P (40 == 40)
+  pass: [REC-CRED] replacements verified RC and FSM (7 for 7 failovers)
+  pass: [CMT] cloud verified one commitment per domain-epoch (40 == 40)
+  pass: [KEYUSE] no key reaches half the AEAD limit in a run (0 == 0)
+  pass: [OWNER] ownership generation changes only by failover (7 for 7)
+
+[External baselines inside the common engine]
+  pass: Ref24 report = a_rid + Paillier ciphertext + signature (|604000 - 604000| < 1e-06)
+  pass: Ref24 E_sum = 0 (aggregated under Paillier as received) (0 == 0)
+  pass: Ref24 failure-free: every report admitted (3000 == 3000)
+  pass: Ref24 loses the crashed edge's reports even with retransmission on
+  pass: Ref37 replicates report envelopes
+  pass: Ref37 fails over to the replica
+  pass: Ref37 re-includes replicated reports without sensor traffic
+  pass: Ref37 E_sum = 0 (0 == 0)
+  pass: Ref38 standby sync traffic measured
+  pass: Ref38 fails over to the standby
+  pass: Ref38 E_sum = 0 (0 == 0)
+  pass: Ref22 federated averaging traffic measured
+  pass: Ref22 decisions reproducible (47 == 47)
+  pass: Ref22 outcome reproducible (0.49814 == 0.49814)
+  pass: baseline scheduler keeps exact sums and authorized writers (0 == 0)
+  pass: baseline scheduler keeps exact sums and authorized writers (0 == 0)
+
+[Node outage without DMC: nothing durable before epoch close]
+  pass: G_reuse = 0 without DMC (0 == 0)
+  pass: N_rec = N_due without DMC (100 == 100)
+  pass: retransmission still recovers everything (1 == 1)
+
+[Retransmission disabled: lost reports stay lost and are counted]
+  pass: V_rec < 1 when the crashed node's open reports are not resent
+  pass: recovery target missed every time (1 == 1)
+  pass: A_complete < 1
+  pass: partial results still sum exactly (0 == 0)
+
+[Communication disruptions: partial results, policy acceptance]
+  pass: V_rec reflects ~2% disrupted reports
+  pass: A_service monotone in tau_app (0.90 >= 0.95)
+  pass: A_service monotone in tau_app (0.95 >= 1.00)
+  pass: tau_app = 1 equals A_complete (|0 - 0| < 1e-12)
+  pass: outcome fractions partition all domain-epochs (|1 - 1| < 1e-12)
+  pass: included-sum error 0 (0 == 0)
+
+[Matched traces: same seed, same workload across variants]
+  pass: identical report trace (data bytes) (92000 == 92000)
+  pass: identical expected reports (2000 == 2000)
+  pass: seed changes phases, not counts (2000 == 2000)
+
+[Exp4 empirical oracle (tex 4262-4293)]
+  pass: oracle picks argmin over m in [1, 16] with the policy's Risk (4 == 4)
+  pass: G_opt = (J(m*) - J(oracle)) / J(oracle) on the fixed-m records (|0.0833333 - 0.0833333| < 1e-12)
+  pass: G_opt = 0 when m* is the oracle (0 == 0)
+  pass: oracle refuses a sweep missing some m
+
+[Results writer refuses unmeasured columns]
+  pass: a column no epoch measured is an error, not a zero
+
+[Exp1-6 configuration matches the paper]
+  pass: 30 epochs per run (30 == 30)
+  pass: 30 independent runs (30 == 30)
+  pass: Fixed m = 8 (8 == 8)
+  pass: m* in [1, 16] (16 == 16)
+  pass: sensitivity sweep to 20 (20 == 20)
+  pass: 2048-bit Paillier (2048 == 2048)
+  pass: capability ratio 5:1 (5 == 5)
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 flat_epoch DMC flag
+  pass: Flat-Epoch single slot
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 flat_epoch DMC flag
+  pass: Flat-Epoch single slot
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 flat_epoch DMC flag
+  pass: Flat-Epoch single slot
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 flat_epoch DMC flag
+  pass: Flat-Epoch single slot
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 flat_epoch DMC flag
+  pass: Flat-Epoch single slot
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 flat_epoch DMC flag
+  pass: Flat-Epoch single slot
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_slot DMC flag
+  pass: fixed_slot m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_slot DMC flag
+  pass: fixed_slot m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_slot DMC flag
+  pass: fixed_slot m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_slot DMC flag
+  pass: fixed_slot m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_slot DMC flag
+  pass: fixed_slot m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_slot DMC flag
+  pass: fixed_slot m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 adaptive_slot DMC flag
+  pass: adaptive_slot adaptive
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 adaptive_slot DMC flag
+  pass: adaptive_slot adaptive
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 adaptive_slot DMC flag
+  pass: adaptive_slot adaptive
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 adaptive_slot DMC flag
+  pass: adaptive_slot adaptive
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 adaptive_slot DMC flag
+  pass: adaptive_slot adaptive
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 adaptive_slot DMC flag
+  pass: adaptive_slot adaptive
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_dmc DMC flag
+  pass: fixed_dmc m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_dmc DMC flag
+  pass: fixed_dmc m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_dmc DMC flag
+  pass: fixed_dmc m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_dmc DMC flag
+  pass: fixed_dmc m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_dmc DMC flag
+  pass: fixed_dmc m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 fixed_dmc DMC flag
+  pass: fixed_dmc m = 8
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 full_plosha DMC flag
+  pass: full_plosha adaptive
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 full_plosha DMC flag
+  pass: full_plosha adaptive
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 full_plosha DMC flag
+  pass: full_plosha adaptive
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 full_plosha DMC flag
+  pass: full_plosha adaptive
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 full_plosha DMC flag
+  pass: full_plosha adaptive
+  pass: Exp1 A failure-free
+  pass: Exp1 A 100 sensors/node
+  pass: Exp1 full_plosha DMC flag
+  pass: full_plosha adaptive
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 flat_epoch DMC flag
+  pass: Flat-Epoch single slot
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 flat_epoch DMC flag
+  pass: Flat-Epoch single slot
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 flat_epoch DMC flag
+  pass: Flat-Epoch single slot
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 fixed_slot DMC flag
+  pass: fixed_slot m = 8
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 fixed_slot DMC flag
+  pass: fixed_slot m = 8
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 fixed_slot DMC flag
+  pass: fixed_slot m = 8
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 adaptive_slot DMC flag
+  pass: adaptive_slot adaptive
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 adaptive_slot DMC flag
+  pass: adaptive_slot adaptive
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 adaptive_slot DMC flag
+  pass: adaptive_slot adaptive
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 fixed_dmc DMC flag
+  pass: fixed_dmc m = 8
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 fixed_dmc DMC flag
+  pass: fixed_dmc m = 8
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 fixed_dmc DMC flag
+  pass: fixed_dmc m = 8
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 full_plosha DMC flag
+  pass: full_plosha adaptive
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 full_plosha DMC flag
+  pass: full_plosha adaptive
+  pass: Exp1 B 1000/10 one failure
+  pass: Exp1 full_plosha DMC flag
+  pass: full_plosha adaptive
+  pass: Exp1 five configurations (5 == 5)
+  pass: Exp1 sweep spans 500-10000
+  pass: Exp1 B: 5 variants x {25,50,75}% (15 == 15)
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 100 sensors/node
+  pass: Exp2 50% burst from epoch 12
+  pass: Exp2 20% degraded from 21
+  pass: Exp2 nodes 5-100
+  pass: Exp2 PLOSHA, Reactive, NoRisk, Ref22, Ref37, Ref38 (36 == 36)
+  pass: Exp2 includes the scheduling baselines of [22], [37], [38]
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 A 5000/50 at mid-epoch
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 B single failure of ten
+  pass: Exp3 1-10 failures (2-20%)
+  pass: Exp3 A: 10 x (3 variants + Ref24/37/38) x retransmission on/off (120 == 120)
+  pass: Exp3 B: 3 timings x 6 schemes x retransmission on/off (36 == 36)
+  pass: Exp3 includes the recovery baselines of [24], [37], [38] (4 == 4)
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 identical DMC
+  pass: Exp4 five operating conditions (5 == 5)
+  pass: Exp4 fixed m 1..20 (oracle uses 1..16)
+  pass: Exp4 includes Fixed m = 1
+  pass: Exp4 includes Fixed m = 2
+  pass: Exp4 includes Fixed m = 4
+  pass: Exp4 includes Fixed m = 8
+  pass: Exp4 includes Fixed m = 12
+  pass: Exp4 includes Fixed m = 16
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp5 recovery traffic at 50 nodes, 2-20%
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 5000/50 with disruptions
+  pass: Exp6 (3 variants + Ref24/37/38) x 10 failure ratios (60 == 60)
+  pass: --variant filters points
+  pass: --variant filters points
+  pass: --variant filters points
+  pass: --variant filters points
+  pass: --variant filters points
+  pass: --variant filters points
+  pass: --variant filters points
+  pass: --variant filters points
+  pass: --variant filters points
+
+PASS
+>> RESULT: PASS
+
+================================================================
+  T10: No references to removed items
+================================================================
+========================================
+  T10: No references to removed items
+========================================
+  pass: absent: 23_07_2026.txt
+  pass: absent: report.txt
+  pass: absent: bulletreport.txt
+  pass: absent: conclusion.txt
+  pass: absent: baseline_flaws_analysis
+  pass: absent: run_exp1.sh
+  pass: absent: run_exp2.sh
+  pass: absent: run_exp2.ps1
+  pass: absent: run_exp_common.sh
+  pass: absent: test_exp_numbering.py
+  pass: absent: PLOSHA-RMFR
+  pass: absent: archive
+  pass: absent: References/GuyPLOSHA
+  pass: absent: dataset/iiot_edge_computing_dataset.csv
+  pass: absent: dataset/IoTSyn_IIoT_Network_20260404_134500.csv
+  pass: absent: schemes/plosha_rmfr/exp1_rerun
+  pass: absent: schemes/plosha_rmfr/output
+  pass: absent: schemes/plosha_rmfr/src/des_engine.cpp
+  pass: absent: schemes/plosha_rmfr/src/plosha.cpp
+  pass: absent: schemes/plosha_rmfr/src/rmfr.cpp
+  pass: absent: schemes/plosha_rmfr/src/aflto.cpp
+  pass: absent: schemes/plosha_rmfr/src/fog_node.cpp
+  pass: absent: schemes/plosha_rmfr/src/sensor.cpp
+  pass: absent: schemes/plosha_rmfr/src/crypto_wrapper.cpp
+  pass: absent: schemes/plosha_rmfr/src/dataset_loader.cpp
+  pass: absent: schemes/plosha_rmfr/src/ewma_predictor.cpp
+  pass: absent: schemes/plosha_rmfr/src/tests/test_experiment_config.sh
+  pass: no reference to skip_native_exp8
+  pass: no reference to skip-native-exp8
+  pass: no reference to BETA_T
+  pass: no reference to ECDSA_VERIFY_MS
+  pass: no reference to ABLATION_EPOCHS
+  pass: no reference to arch_penalty
+  pass: no reference to buffering_delay
+  pass: no reference to FOG_POWER_WATTS
+  pass: no reference to energy_joules
+  pass: no reference to failed_node_avail
+  pass: no reference to recovery_boost
+  pass: no reference to boost_factor
+  pass: no reference to system_availability
+  pass: no reference to loss_exposure_fraction
+  pass: no reference to recovery_frequency
+  pass: no reference to convergence_time
+  pass: no reference to scheduling_comm_kb
+  pass: no reference to determineFinalAggregate
+  pass: no reference to ecdsaVerify
+  pass: no reference to clearMicroSlots
+  pass: no reference to sensorsForFog
+  pass: no reference to totalReadings
+  pass: no reference to setActive
+  pass: no reference to isActive
+  pass: no reference to runSweep
+  pass: no reference to runExp3_FailureRate
+  pass: no reference to runExp4_LossExposure
+  pass: no reference to runExp5_RecoveryComm
+  pass: no reference to runExp6_AFLTOAblation
+  pass: no reference to computeAverages
+  pass: no reference to writeAblationResultsFile
+  pass: no reference to writeSchedulingResultsFile
+  pass: no reference to DESEngine
+  pass: no reference to CryptoWrapper
+  pass: no reference to groupByEpoch
+  pass: no reference to teeTransform
+  pass: no reference to ExperimentConfig
+  pass: no reference to attestationKeyForSnp
+
+ALL PASSED
+>> RESULT: PASS
+
+================================================================
+  T11: Planted faults are detected (no false positives)
+================================================================
+========================================
+  T11: planted faults must be detected
+========================================
+  pass: test_equations detects: m* ties toward larger m ("tie resolved toward smaller m"; 3 assertion(s) failed)
+  pass: test_equations detects: Risk drops the capacity term ("Risk ("; 3 assertion(s) failed)
+  pass: test_equations detects: FE ignores reliability ("FE ("; 3 assertion(s) failed)
+  pass: test_equations detects: AFLTO D has wrong sign for tau_v ("moves by D mu e (interior)"; 1 assertion(s) failed)
+  pass: test_equations detects: AFLTO deadband removed ("deadband zeroes small errors"; 7 assertion(s) failed)
+  pass: test_equations detects: projection skips ordering ("no sampled feasible point is closer than the projection"; 3 assertion(s) failed)
+  pass: test_equations detects: emergency failover obeys cooldown ("emergency bypasses cooldown and active flag"; 1 assertion(s) failed)
+  pass: test_equations detects: Rel update credits an outage ("outage -> Y = 0"; 1 assertion(s) failed)
+  pass: test_crypto detects: Paillier reuses one blinding subset ("encryptions of 42 are pairwise distinct"; 1 assertion(s) failed)
+  pass: test_crypto detects: AEAD ignores the AAD on decrypt ("decrypts with the right key, nonce, AAD"; 1 assertion(s) failed)
+  pass: test_engine detects: burst truncated to an integer multiplier ("burst x1.5 gives 3 reports per sensor"; 5 assertion(s) failed)
+  pass: test_engine detects: DMC flag ignored ("G_reuse = 0 without DMC"; 8 assertion(s) failed)
+  pass: test_engine detects: retransmission flag ignored ("recovery target missed every time"; 4 assertion(s) failed)
+  pass: test_engine detects: duplicate report included twice ("[DUP] resent reports already included are rejected as duplicates"; 2 assertion(s) failed)
+  pass: test_engine detects: ground truth off by one ("E_sum = 0 for all aggregates"; 12 assertion(s) failed)
+  pass: test_engine detects: Exp3 failures not at mid-epoch ("Exp3 A 5000/50 at mid-epoch"; 120 assertion(s) failed)
+  pass: test_engine detects: Exp2 burst at epoch 11 ("Exp2 50% burst from epoch 12"; 36 assertion(s) failed)
+  pass: test_engine detects: Exp1 Fixed-DMC without DMC ("Exp1 fixed_dmc DMC flag"; 9 assertion(s) failed)
+  pass: test_engine detects: clock reads live CPU time ("every epoch metric bit-identical"; 3 assertion(s) failed)
+  pass: test_engine detects: route-update race: in-flight reports not resent ("every report lost at a crashed writer was resent"; 2 assertion(s) failed)
+  pass: test_engine detects: owner outages not classified ("owner outages recorded"; 2 assertion(s) failed)
+  pass: test_engine detects: rejections at reassigned slots counted as unexplained ("every rejected report is at a restarted node or a reassigned slot"; 1 assertion(s) failed)
+  pass: test_engine detects: calibration reader accepts invalid costs ("zero primitive cost is rejected"; 2 assertion(s) failed)
+  pass: test_engine detects: oracle costs each m with its own run's Risk ("oracle picks argmin over m in [1, 16] with the policy's Risk"; 3 assertion(s) failed)
+  pass: test_engine detects: Ref24 resends from a sensor buffer it does not have ("Ref24 loses the crashed edge's reports even with retransmission on"; 1 assertion(s) failed)
+  pass: test_engine detects: Ref37 failover ignores the replica copies ("Ref37 re-includes replicated reports without sensor traffic"; 1 assertion(s) failed)
+  pass: test_engine detects: Ref38 standby not used on failover ("Ref38 fails over to the standby"; 3 assertion(s) failed)
+  pass: test_engine detects: crash resend limited to the transferred slots ("resent via U_due"; 1 assertion(s) failed)
+  pass: test_engine detects: calibration reader accepts load_threads 0 ("load_threads = 0 is rejected"; 1 assertion(s) failed)
+  pass: test_engine detects: Ref22 never federates ("Ref22 federated averaging traffic measured"; 1 assertion(s) failed)
+  pass: test_engine detects: owner returns to its home node each epoch ("ownership generation changes only by failover"; 3 assertion(s) failed)
+  pass: test_engine detects: refused delegation slots not returned to the owner ("was resent (refused delegation)"; 1 assertion(s) failed)
+  pass: test_engine detects: DSP omits Pred_l ("DSP signs"; 1 assertion(s) failed)
+  pass: test_engine detects: delegation credential omits the key version ("credential binds domain"; 1 assertion(s) failed)
+  pass: test_engine detects: FSM omits checkpoint versions ("FSM signs"; 1 assertion(s) failed)
+  pass: test_engine detects: FSM binding not checked ("FSM for another domain, epoch or generation refused"; 1 assertion(s) failed)
+  pass: test_engine detects: commitment omits Owner ("commitment signs"; 1 assertion(s) failed)
+  pass: test_equations detects: status replay accepted (q = q_last) ("q = q_last rejected as replay"; 1 assertion(s) failed)
+  pass: test_equations detects: status RangeValid skipped ("Q > 1 rejected (RangeValid)"; 2 assertion(s) failed)
+  pass: test_equations detects: status report signed without the STAT tag ("message is STAT"; 2 assertion(s) failed)
+  pass: test_engine detects: stable owners assessed ("stable owners are not assessed periodically"; 2 assertion(s) failed)
+  pass: test_equations detects: commit grace after the deadline ("frozen 0.5 s after the deadline does not commit"; 1 assertion(s) failed)
+  pass: test_equations detects: AEAD key never rotated ("rotated at half the limit"; 1 assertion(s) failed)
+  pass: test_crypto detects: manifest range check ignores n_P ("(96-bit key) is refused"; 1 assertion(s) failed)
+  pass: test_engine detects: credential recipient not checked ("credential for another recipient refused"; 2 assertion(s) failed)
+  pass: test_engine detects: credential generation not checked ("stale generation refused"; 4 assertion(s) failed)
+  pass: test_engine detects: credential expiry not checked ("expired credential refused"; 2 assertion(s) failed)
+  pass: test_engine detects: cloud accepts duplicate commitments ("second commitment for the same domain-epoch refused"; 1 assertion(s) failed)
+  pass: test_engine detects: delegation traffic counted as coordination ("delegation traffic is part of B_rec"; 1 assertion(s) failed)
+  pass: test_paper_trace detects: baseline inference not charged to the clock ("every decision's CPU time is charged to the simulated clock"; 1 assertion(s) failed)
+  pass: test_crypto detects: operation count underflow not refused ("negative operation count difference refused"; 1 assertion(s) failed)
+  pass: test_paper_trace detects: Ref22 training cost dropped ("Ref22 reports its training CPU"; 1 assertion(s) failed)
+
+  52 mutation(s) run
+ALL PASSED
+>> RESULT: PASS
+
+================================================================
+  T12: Same seed and calibration give identical result files on 1 or 3 threads
+================================================================
+4 files compared, 0 differences
+>> RESULT: PASS
+
+================================================================
+  T13: SEV-SNP tooling self-test (manifest, checks, runner)
+================================================================
+========================================
+  T13: SEV-SNP tooling self-test
+========================================
+
+[1] runner consistency
+  pass: baseline block identical to run_benchmark.sh (98 lines)
+  pass: planted change in the baseline block is detected
+  pass: experiments.cpp experimentDir() = exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness
+  pass: run_benchmark_snp.sh exp_dir() = exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness
+  pass: run_benchmark.sh PLOSHA_EXP_DIRS = exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness
+  pass: test_sgx_provenance.sh default = exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness
+  pass: test_tee_hardware_snp.sh default = exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness
+  pass: aws/verify_full_run.sh default = exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness
+
+[2] run_benchmark_snp.sh rejects bad input before building
+  pass: --experiment 7 -> ERROR: --experiment must be 1-6 or all (got '7')
+  pass: --experiment 0 -> ERROR: --experiment must be 1-6 or all (got '0')
+  pass: --runs 0 -> ERROR: --runs needs a positive integer
+  pass: --epochs abc -> ERROR: --epochs needs a positive integer
+  pass: --threads without value -> ERROR: --threads needs a positive integer
+  pass: unknown --foo -> ERROR: unknown argument '--foo' (see --help)
+  pass: retired EPOCHS=5 -> ERROR: EPOCHS is no longer read; use --epochs (see --help)
+  pass: retired EXPERIMENTS=1 -> ERROR: EXPERIMENTS is no longer read; use --experiment (see --help)
+  pass: MODE=sgx -> ERROR: MODE must be snp or native
+  pass: --help documents --experiment <1-6|all>
+
+[3] real binary: signed results manifest
+  pass: execution_mode=native
+  pass: no SNP evidence files in native output
+  pass: attestation_key_der parses as a public key
+  pass: results_manifest.sig is 64 bytes (P1363 r||s)
+  pass: calibration.txt is a byte copy of the --calibration file
+  pass: manifest lists results.csv
+  pass: manifest lists run_metadata.txt
+  pass: manifest lists epoch_records.csv
+  pass: manifest lists audit.csv
+  pass: manifest lists calibration.txt
+  pass: manifest signature, hashes and file list verify with attestation_key_der
+  pass: edited results.csv is detected (hashes)
+  pass: unlisted file is detected (unlisted)
+  pass: re-hashed manifest without re-signing is detected (signature)
+  pass: signature does not verify with an unrelated key
+  pass: planted fault 'manifest omits results.csv' is detected (unlisted)
+  pass: planted fault 'manifest signed with another key' is detected (signature)
+
+[4] test_tee_hardware_snp.sh on synthetic SEV-SNP evidence
+  pass: consistent synthetic evidence: test_tee_hardware_snp.sh exits 0
+  pass: snp test reports: (g) snp_pubkey.der == attestation_key_der
+  pass: snp test reports: (h) results_manifest.sig (P1363) verifies
+  pass: snp test reports: (j) calibration.txt == calibration_snp.txt
+  pass: snp test reports: calibration other than the tree's own is rejected
+  pass: snp test reports: signature that is not 64-byte P1363 is rejected
+  pass: snp test reports: (h) every listed hash matches
+  pass: snp test reports: (h) no unlisted files
+  pass: snp test reports: (i) measurement == expected
+  pass: snp test reports: flipped byte in snp_report.bin is rejected
+  pass: snp test reports: mismatched snp_pubkey.der is rejected
+  pass: snp test reports: mismatched attestation_key_der in run_metadata.txt is rejected
+  pass: snp test reports: changed byte in a results file is rejected
+  pass: snp test reports: unlisted file in the experiment directory is rejected
+  pass: snp test reports: re-hashed manifest without a new signature is rejected
+  pass: snp test reports: measurement different from the expected value is rejected
+  pass: different expected measurement -> exit 1 with (i) failure
+  pass: native output -> test_tee_hardware_snp.sh exits 1 (FAIL: missing or empty /tmp/tmp.WXELdo6zEd/nat/exp2_scheduling/snp_report.bin  [files])
+
+[5] aws/verify_full_run.sh on synthetic A/B trees
+  pass: consistent A/B trees: FULL RUN VERIFIED
+  pass: B without its calibration -> FAIL [6]
+  pass: A and B sharing one calibration -> FAIL [6]
+  pass: experiment calibration.txt != tree calibration -> FAIL [6]
+
+ALL PASSED
+>> RESULT: PASS
+
+================================================================
+  T14: Paper trace (tex equations, parameters and mismatch witnesses)
+================================================================
+
+[Phase I: nonce, sensor authentication, Paillier setup]
+  pass: [P1-NONCE] nonce is 96 bits (12 == 12)
+  pass: [P1-NONCE] nonce = 32-bit prefix || 64-bit counter
+  pass: [P1-NONCE] distinct counters give distinct nonces
+  pass: [P1-NONCE] distinct sensor prefixes give distinct nonces
+  pass: [P1-HMAC] another sensor's key cannot produce the tag (no cross-sensor impersonation)
+  pass: [P3-AEAD] AEAD.Dec rejects a changed a_rid
+  pass: [P3-AEAD] AEAD.Dec recovers d_rid under the right context
+  pass: [P1-RANGE] largest |E_i,e| over all Exp1-6 points is 300 (300 == 300)
+  pass: [P1-RANGE] |E_i,e| d_max < n_P holds for every configured point
+  pass: [P1-PAILLIER] Paillier modulus n_P has 2048 bits (2048 == 2048)
+  pass: [P3-INIT] C_micro,k initialised to 1
+  pass: [P3-INIT] Dec(1) = 0 (empty coverage) (0 == 0)
+
+[Phase III: homomorphic aggregation identities (tex 1333-1453)]
+  pass: [P3-MICRO] Dec(C_micro,k) = sum of d_rid over R_i,e,k for every slot
+  pass: [P3-AGG] Dec(C_agg,i) = sum of d_rid over R_i,e (3357459 == 3357459)
+  pass: [P4-SEL] C_micro^rec = C_micro prod_B C_rid decrypts to old sum + B (116 == 116)
+  pass: [P1-PAILLIER] Enc is randomized (fresh blinding per report)
+
+[Phase III Step 1: partitioning identities (tex 1137-1176)]
+  pass: [P3-JDIFF] J(m+1) - J(m) = a - b/(m(m+1)) on 20000 random (a, b) (0 == 0)
+  pass: [P3-COND] J(m+1) < J(m) exactly when b > a m (m+1) (0 == 0)
+  pass: [P3-CONVEX] J is convex in m (J'' = 2b/m^3 > 0) (0 == 0)
+  pass: [P3-MBAR] m* is floor or ceil of m_bar = min{m_max, max{1, sqrt(b/a)}} (0 == 0)
+
+[Phase V: AFLTO bounded adaptation (Theorem aflto, tex 3344-3353)]
+  pass: [P5-BOUND] ||tau(t+1) - tau(t)|| <= |e~(t)| ||mu|| over 20000 closed-loop steps (0 == 0)
+  pass: [P5-BOUND] |e~(t)| <= 1, so the step is at most ||mu|| (0 == 0)
+  pass: [P5-FEAS] tau(t) stays in T for every step (0 == 0)
+  pass: [P4-MODE] initial 0 <= tau_1 < tau_2 < tau_3 <= 1
+
+[Engine: failure-free run, invariants and metric formulas]
+  pass: [P3-VBOUND] 0 <= V_i <= 1 in every epoch
+  pass: [EXP5-BTOTAL] B_total = B_data + B_coord + B_rec in every epoch
+  pass: [EXP4-JOBS] J_obs(m) = C_cp(m) + Risk C_rec(m) for every instance
+  pass: [P3-PARTITION] adaptive m* within [1, m_max] for every instance
+  pass: [P3-VALID] every authentic report admitted exactly once (3000 == 3000)
+  pass: [P3-VALID] no authentic in-range report rejected (0 == 0)
+  pass: [P3-CPADM] no checkpoint rejected without failures (0 == 0)
+  pass: [P3-CPADM] at least one checkpoint registered per domain-epoch
+  pass: [EXP6-ACOMP] A_complete = 1 without failures or disruptions (1 == 1)
+  pass: [EXP6-ESUM] E_sum evaluated under full coverage for every domain-epoch (15 == 15)
+  pass: [COMM-CP] checkpoint bytes = K_reg (|CT_P| + |Sig| + |Meta|) + 16 B per covered rid
+
+[Engine: node outage, loss bound and reconstruction identities]
+  pass: [SEC-LOSS] N_rec <= a |E|/m* with a = 2 affected slots (crash at 0.25)
+  pass: [SEC-LOSS] N_rec <= a |E|/m* with a = 2 affected slots (crash at 0.5)
+  pass: [SEC-LOSS] N_rec <= a |E|/m* with a = 2 affected slots (crash at 0.75)
+  pass: [SEC-RELREC] matched trace: same N_due with and without DMC (300 == 300)
+  pass: [SEC-RELREC] N_rec^B - N_rec = N_cp - N_cp^B (|217 - 217| < 1e-09)
+  pass: [SEC-RELREC] DMC preserves more due contributions than no DMC
+  pass: [P4-FENCE] no checkpoint registered under a stale generation (0 == 0)
+  pass: [P4-FAILOVER] each injected outage leads to a failover
+  pass: [SEC-RECCORR] Dec(C_agg^rec) = sum over R^rec after failover (0 == 0)
+
+[Experiment configuration details]
+  pass: [EXP4-CONDS] Exp4 evaluates the five operating conditions of the tex
+  pass: [EXP4-RECORD] Exp4 records Cap, Risk, a, b, m*, J_obs and selection latency
+  pass: [EXP2-METRICS] Exp2 records I_W, scheduling latency, queue occupancy, migrations, deadline-miss ratio
+  pass: [EXP2-TRAIN] Exp2 results report inference CPU (scheduler_cpu_ms) and training CPU (training_cpu_ms)
+  pass: [EXP2-TRAIN] Ref22 reports its training CPU (64.2116 ms) and inference CPU
+  pass: [EXP2-TRAIN] PLOSHA has no training cost and reports its inference CPU
+  pass: [EXP2-TRAIN] every decision's CPU time is charged to the simulated clock (0 == 0)
+  pass: [EXP3-METRICS] Exp3 records detection, ownership, key, restore, reconstruction, end-to-end latency, misses, N_rec and successes
+  pass: [EXP5-METRICS] Exp5 records B_data, B_coord, B_rec, B_total, storage, registration latency, KRM CPU, bytes per report
+  pass: [EXP6-METRICS] Exp6 records V_rec, E_sum, A_complete, A_service for tau_app 0.90/0.95/1.00 and outcome fractions
+  pass: [EXP1-METRICS] Exp1 records latency, CPU, checkpoint overhead, G_reuse and reconstruction workload
+  pass: [EXP2-DEGRADE] Exp2 degraded nodes run at 0.25 x speed (Table tab:experimental-parameters)
+  pass: [EXP6-DISRUPT] Exp6 disruption probability 0.001 per report (Table tab:experimental-parameters)
+  pass: [EXP3-REF22] Ref22 is excluded from the recovery experiments 3, 5 and 6
+  pass: [EXP1-SAME] Exp1 variants share retransmission buffers, recovery and scheduler
+
+[Prototype parameters the tex does not state (disclosed in the evidence)]
+  pass: [PARAM-WORKLOAD] Delta = 60 s, 2 reports per sensor per epoch
+  pass: [PARAM-SPEED] fog node speed = host core / 1000
+  pass: [PARAM-NET] sensor-fog 5 ms, fog-cloud 20 ms, KRM 10 ms, 100 Mbit/s uplink
+  pass: [PARAM-TIMING] heartbeat 1 s, T_hb 3 s, telemetry 5 s, T_cp 2 s, recovery deadline 30 s, T_cool 5 s, assessment 5 s
+  pass: [PARAM-BUDGET] B_max 3, B_fail 2, c_min 0.2, c_0 0.1, queue 64, L_max 1 s
+  pass: [PARAM-W2] alpha 0.3, omega 1/3 each, eta 0.7/0.3
+  pass: [PARAM-WR] rho 0.5/0.25/0.25, alpha_c,r,k 1/3, beta_r 0.7, lambda 0.5/0.5
+  pass: [PARAM-TAU] tau(0) = [0.8, 0.45, 0.2, 0.3, 0.6, 0.2]
+  pass: [PARAM-AFLTO] omega 0.5/0.5, gamma 0.8, alpha_h 0.6, kappa 1/3, targets 0.95/0.3/0.9, eps 0.01, delta 0.05, mu 0.02
+  pass: [PARAM-AFLTO] bounds lower [0.5,0.2,0.1,0.15,0.4,0.05], upper [0.99,0.8,0.4,0.55,0.95,0.5]
+  pass: [PARAM-CRYPTO] BPV pool 2048, subset 16, d_max 65535
+  pass: [PARAM-DEFAULT] default 1000 sensors and ten fog nodes (tex 3871-3872)
+  pass: [PARAM-EXP4] Exp4 conditions: elevated risk Rel(0)=0.5 + 1 failure, reduced capacity 0.5x, burst 1.5x, overload 1.5x + 0.5x + 1 failure
+
+[Tooling: test runner and tex citations in code comments]
+  pass: [TOOL-NOSGX] run_tests.sh --no-sgx skips T7/T8 (SGX hardware tests)
+  pass: [TOOL-CITE] every tex line citation in the code points at the cited text (118 citations)
+  pass: [TOOL-CITE] planted citation to an unlisted tex line is caught
+  pass: [TOOL-CITE] planted correct citations pass
+  pass: [TOOL-CITE] citation whose tex text moved away is caught
+
+[Table tab:experimental-parameters equals the code (tex 3889-3921)]
+  pass: [PAR-TABLE] tex has Table tab:experimental-parameters
+  pass: [PAR-TABLE] one AFLTO rate mu for all thresholds (the table lists one value)
+  pass: [PAR-TABLE] every Table tab:experimental-parameters entry equals the code constant (20 rows)
+  pass: [PAR-TABLE] Exp4 conditions in the table match the Exp4 configuration
+
+PASS
+>> RESULT: PASS
+
+================================================================
+  T15: Statistical analysis (plots/stats.py vs tex)
+================================================================
+
+[Statistical analysis (tex 3928-3944)]
+  pass: [STAT-CI] 95% CI uses Student t with n-1 = 29 degrees of freedom
+  pass: [STAT-IQR] median and quartiles by linear interpolation
+  pass: [STAT-PERM] exact paired sign-flip permutation p-value (2/32 for five equal differences)
+  pass: [STAT-PERM] symmetric differences give p = 1
+  pass: [STAT-BOOT] bootstrap CI of a constant difference is that constant
+  pass: [STAT-BOOT] bootstrap 95% CI brackets the mean
+  pass: [STAT-HOLM] Holm step-down adjustment
+  pass: [STAT-ALPHA] significance is Holm-adjusted p < 0.05
+
+[Exp5 checkpointing trade-off and panel (d) (tex 4362-4365, 4380-4383)]
+[stats] wrote /tmp/tmpdm6_lur8/stats/exp5_tradeoff.csv (2 rows)
+  pass: [EXP5-TRADE] extra failure-free checkpoint bytes vs reconstruction bytes avoided, per failure ratio
+  pass: [EXP5-TRADE] exp5_tradeoff.csv written
+  pass: [FIG-5] panel (d) plots durable storage and registration latency for all six schemes
+  pass: [FIG-5] panel (d) titled as in the tex
+
+PASS
+>> RESULT: PASS
+
+================================================================
+  T16: Paper-to-code traceability matrix (all rows, self-test)
+================================================================
+========================================
+  T16: paper-to-code traceability matrix
+========================================
+  pass: all 173 tex equation environments are covered by an EQ row
+  pass: all 234 matrix rows resolve to tex, code and passing tests
+  pass: status counts ANALYTIC=10, IMPLICIT=5, MATCH=168, PENDING-AWS=2, PROOF=49
+  pass: verifier detects: EQ row removed -> equation uncovered
+  pass: verifier detects: anchor changed -> not found in tex
+  pass: verifier detects: tex shifted by a line -> cited line wrong
+  pass: verifier detects: code line deleted -> regex unresolved
+  pass: verifier detects: pass line removed from log
+  pass: verifier detects: FAIL line added to log
+  pass: verifier detects: section result flipped
+  pass: verifier detects: test message removed from source
+  pass: verifier detects: mismatch fixed/absent regex now matches
+  pass: verifier detects: mismatch without witness
+  pass: verifier detects: MATCH without test
+  pass: verifier detects: non-MATCH without note
+  pass: verifier detects: duplicate id
+  pass: verifier detects: #1 regex matching many lines
+  pass: wrote docs/evidence/TRACEABILITY.md
+PASS
+>> RESULT: PASS
+
+================================================================
+  SUMMARY
+  Passed : 10 / 10
+  Failed : 0 / 10
+  Log    : /home/user/wt/schemes/plosha_rmfr/test_evidence/2026-12-11T171855Z.log
+================================================================
+  ALL TESTS PASSED

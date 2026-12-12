@@ -2,6 +2,7 @@
 // randomness, homomorphic aggregation, AES-256-GCM with AAD, nonce layout,
 // HMAC-SHA256 (RFC 4231 vector), ECDSA signatures.
 
+#include "../config.hpp"
 #include "../crypto.hpp"
 #include "assert.hpp"
 
@@ -62,6 +63,19 @@ int main() {
         ASSERT_EQ(kp.decrypt(ops.identity().get()), static_cast<uint64_t>(0), "identity decrypts to 0");
     }
 
+    TEST_SECTION("Plaintext range |E| d_max < n_P (tex 686-696, 2625-2634)");
+    {
+        ASSERT(kp.pub().sumFits(1000000, D_MAX), "[RANGE] 10^6 reports of d_max fit a 2048-bit n_P");
+        PaillierKeyPair small(96, 16, 4);
+        ASSERT(small.pub().sumFits(1ULL << 40, 1ULL << 40), "[RANGE] 2^80 < n_P (96-bit key) is admitted");
+        ASSERT(!small.pub().sumFits(1ULL << 63, 1ULL << 63), "[RANGE] 2^126 >= n_P (96-bit key) is refused");
+        const Bytes b = {1, 2, 3, 4, 5};
+        ASSERT_EQ(getU32(b, 1), 0x05040302u, "[RANGE] getU32 reads little-endian");
+        bool threw = false;
+        try { getU32(b, 2); } catch (const std::out_of_range&) { threw = true; }
+        ASSERT(threw, "[RANGE] getU32 past the end throws");
+    }
+
     TEST_SECTION("AES-256-GCM with AAD and nonce = prefix(32) || counter(64)");
     {
         auto n = makeNonce(0x01020304u, 0x1122334455667788ULL);
@@ -120,6 +134,22 @@ int main() {
         ASSERT(d.calls[kOpSign] == 1 && d.calls[kOpVerify] == 1 && d.bytes[kOpSign] == msg.size(),
                "sign/verify counted once each, with message bytes");
         ASSERT_EQ(d.totalCalls(), static_cast<uint64_t>(2), "nothing else counted");
+        // A part of a measurement (Ref22 training inside a decision) is
+        // removed by operation counts, never by subtracting milliseconds,
+        // so a charge can not go negative; a larger subtrahend is an error.
+        OpCounts part = d;
+        part.calls[kOpVerify] = 0;
+        part.bytes[kOpVerify] = 0;
+        const OpCounts rest = d - part;
+        ASSERT(rest.calls[kOpVerify] == 1 && rest.calls[kOpSign] == 0, "[OPS] part removed by operation counts");
+        OpCounts sum = part;
+        sum += rest;
+        ASSERT(sum.calls[kOpSign] == d.calls[kOpSign] && sum.calls[kOpVerify] == d.calls[kOpVerify] &&
+                   sum.bytes[kOpSign] == d.bytes[kOpSign],
+               "[OPS] part + rest = whole");
+        bool threw = false;
+        try { (void)(part - d); } catch (const std::logic_error&) { threw = true; }
+        ASSERT(threw, "[OPS] negative operation count difference refused");
         Bytes cert = attestationKey().sign(k.publicKeyDER());
         ASSERT(verifySignature(attestationKey().pkey(), k.publicKeyDER(), cert), "node key certified by attestation key");
         ASSERT(!attestationKeyDER().empty(), "attestation key DER exported for TEE binding");

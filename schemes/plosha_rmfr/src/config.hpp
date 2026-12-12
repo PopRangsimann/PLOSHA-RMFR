@@ -21,14 +21,14 @@ constexpr uint32_t D_MAX = 65535;      // d_rid in [0, d_max] (tex 686-696)
 constexpr double EPOCH_S = 60.0;            // Delta
 constexpr int REPORTS_PER_SENSOR = 2;       // per epoch (workload intensity)
 constexpr int NUM_EPOCHS = 30;
-constexpr int NUM_RUNS = 30;                // independent runs (tex 3896)
+constexpr int NUM_RUNS = 30;                // independent runs (tex 3929)
 constexpr int SENSORS_PER_NODE = 100;
 constexpr double HETEROGENEITY_RATIO = 5.0; // max capability ratio 5:1
 
-// --- Partitioning (tex 3885, 3951) ----------------------------------------
+// --- Partitioning (tex 3885, 3984) ----------------------------------------
 constexpr int M_MAX = 16;
 constexpr int M_MAX_SENSITIVITY = 20;       // Exp4 extended sweep only
-// Exp6 "additional communication disruptions" (tex 4370-4372): each report's
+// Exp6 "additional communication disruptions" (tex 4403-4405): each report's
 // sensor link is down past the recovery deadline with this probability.
 // With 200 reports per domain-epoch (5000 sensors x 2 / 50 domains) about
 // 1 - 0.999^200 = 18% of domain-epochs lose at least one report to it, which
@@ -49,6 +49,8 @@ constexpr double HEARTBEAT_INTERVAL_S = 1.0;
 constexpr double T_HB_S = 3.0;              // heartbeat timeout
 constexpr double TELEMETRY_INTERVAL_S = 5.0;
 constexpr double TELEMETRY_FRESH_S = 2 * TELEMETRY_INTERVAL_S;
+// AES-GCM messages per key before rotation is forced (tex 622-623).
+constexpr uint64_t AEAD_KEY_USE_LIMIT = 1ULL << 32;
 constexpr double T_CP_S = 2.0;              // checkpoint grace period
 constexpr double T_REC_S = 30.0;            // recovery deadline after epoch end
 constexpr double T_COOL_S = 5.0;
@@ -96,11 +98,11 @@ inline AfltoParams afltoParams() {
 enum class SlotPolicy { Adaptive, Fixed, RiskOnly };
 // Exp2 schedulers: PLOSHA and its two internal variants, plus the native
 // scheduling mechanisms of the external baselines Ref. [22], [37], [38]
-// running over the common backend (tex 4009-4024).
+// running over the common backend (tex 4042-4057).
 enum class Scheduler { Plosha, Reactive, NoRisk, Ref22, Ref37, Ref38 };
 
 // Exp3/5/6 recovery schemes: RMFR (and its internal variants), plus the
-// native recovery mechanisms of the external baselines (tex 4099-4116):
+// native recovery mechanisms of the external baselines (tex 4132-4149):
 //   Ref24  robust PPDA: sensors send Paillier ciphertext + ECDSA signature,
 //          edges verify and aggregate; no checkpoints, no sensor buffers.
 //   Ref37  hybrid replication/resubmission: a domain-epoch (60 s >> 50 ms

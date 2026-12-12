@@ -501,7 +501,7 @@ The PLOSHA-RMFR framework operates through five sequential phases where its deta
 \renewcommand{\arraystretch}{1.05}
 \setlength{\tabcolsep}{3pt}
 
-\begin{tabular}{ll}
+\begin{tabular}{@{}l p{0.74\columnwidth}@{}}
 \hline
 \textbf{Notation} & \textbf{Description} \\
 \hline
@@ -3885,6 +3885,39 @@ summarizes the default experimental settings.
 Adaptive partitioning selects $m^*\in[1,16]$,
 unless explicitly extended for sensitivity
 analysis.
+
+\begin{table}[t]
+\centering
+\caption{Default Experimental Parameters}
+\label{tab:experimental-parameters}
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}l p{0.74\columnwidth}@{}}
+\toprule
+\textbf{Group} & \textbf{Setting} \\
+\midrule
+Workload & $\Delta=60$\,s; 2 reports per sensor per epoch; 100 sensors per node \\
+Heterogeneity & capability ratio 5:1; fog speed = host core $/1000$ \\
+Partitioning & $m^*\in[1,16]$ ($[1,20]$ in Exp.~4); fixed $m=8$ \\
+Network & sensor--fog 5\,ms, fog--cloud 20\,ms, KRM 10\,ms; 100\,Mbit/s uplink \\
+Timing & heartbeat 1\,s, $T_{hb}=3$\,s; telemetry 5\,s (fresh 10\,s); $T_{cp}=2$\,s \\
+ & $T_{rec}=30$\,s; $T_{cool}=5$\,s; assessment every 5\,s \\
+Budgets & $B_{\max}=3$, $B_{\mathrm{fail}}=2$; $c_{\min}=0.2$, $c_0=0.1$; queue 64; $L_{\max}=1$\,s \\
+Phase~II & $\alpha=0.3$; $\omega_W=\omega_Q=\omega_L=1/3$; $\eta_1=0.7$, $\eta_2=0.3$ \\
+Phase~IV & $\rho=(0.5,0.25,0.25)$; $\alpha_{c,r,k}=1/3$; $\beta_r=0.7$; $\lambda_s=\lambda_v=0.5$ \\
+Thresholds & $\boldsymbol\tau(0)=(0.8,0.45,0.2,0.3,0.6,0.2)$; bounds $(0.50,0.20,0.10,0.15,0.40,0.05)$--$(0.99,0.80,0.40,0.55,0.95,0.50)$ \\
+AFLTO & $\omega=(0.5,0.5)$, $\gamma=0.8$, $\alpha_h=0.6$, $\kappa_{1,2,3}=1/3$ \\
+ & targets $(0.95,0.3,0.9)$; $\epsilon=0.01$, $\delta_\tau=0.05$, $\mu=0.02$ \\
+Cryptography & Paillier 2048-bit, BPV pool 2048, subset 16; $d_{\max}=65535$ \\
+ & AES-GCM rekey at $2^{31}$ messages per key; ECDSA P-256 \\
+Exp.~2 & burst $1.5\times$ from epoch 12; 20\% of nodes at $0.25\times$ speed from epoch 21 \\
+Exp.~4 & elevated risk $Rel(0)=0.5$ + 1 failure; capacity $0.5\times$; burst $1.5\times$; overload = burst + capacity + 1 failure \\
+Exp.~6 & link disruption probability $10^{-3}$ per report \\
+Runs & 30 epochs per run; 30 independent runs \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 The partitioning cost coefficients are
 calibrated using separate development traces

@@ -18,7 +18,9 @@
 #include "dqn_network.hpp"
 
 #include <algorithm>
+#include <thread>
 #include <cmath>
+#include <cstring>
 #include <ctime>
 #include <unistd.h>
 #include <deque>
@@ -94,7 +96,13 @@ struct CpuTimer {
         if (!t_model) throw std::logic_error("CpuTimer used outside a ModelScope");
         return t_model->ms(threadOps() - o0);
     }
+    OpCounts ops() const { return threadOps() - o0; }
 };
+// Modelled CPU time of an operation count (same model as CpuTimer).
+double modelMs(const OpCounts& d) {
+    if (!t_model) throw std::logic_error("modelMs used outside a ModelScope");
+    return t_model->ms(d);
+}
 // Measured thread CPU (reported overhead metrics only; never drives the clock).
 struct MeasuredTimer {
     double t0 = threadCpuMs();
@@ -211,6 +219,9 @@ struct DE {           // domain-epoch (i, e)
     double last_ru = 0.0;
     bool have_ru = false;
     bool finalized = false, finalize_queued = false;
+    double t_freeze = -1;                       // time I_rec was frozen for finalization
+    RecoveryMode mode = RecoveryMode::Normal;   // last executed recovery mode
+    OpCounts train_ops_pending;                 // Ref22 training operations inside the current decision
     double plan_cap = 0, plan_risk = 0, plan_a = 0, plan_b = 0, plan_cpu_ms = 0;
     double c_cp = 0.0;            // measured checkpoint cost (ms)
     double rec_cost_sum = 0.0;    // sum over admissions of measured per-report cost (ms)
@@ -258,6 +269,7 @@ struct Node {
 struct View {         // KRM's view of a node
     NodeState cur, hat;
     double t_state = 0;
+    uint64_t q_last = 0;  // q_i^last of the last accepted status report
     bool available = true, attested = true, reserved = false;
     double last_hb = 0;
     double rel = 1.0;
@@ -270,6 +282,7 @@ struct Domain {
     std::map<uint32_t, Bytes> keys;
     std::vector<Bytes> auth_keys;
     std::vector<uint64_t> counter;
+    std::map<uint32_t, uint64_t> key_uses;  // AEAD encryptions per key version
     std::vector<uint64_t> sensor_gid;
     AfltoState aflto;
     bool rotate = false;
@@ -299,6 +312,7 @@ struct Simulation::Impl {
     RunAudit& audit;
     PaillierOps ops;
     SigningKey krm_key, cloud_key;
+    std::set<std::pair<uint32_t, uint32_t>> cloud_commits;  // (i, e) committed at the cloud
     const PhaseIIWeights w2 = phase2Weights();
     const RmfrWeights wr = rmfrWeights();
     const AfltoParams ap = afltoParams();
@@ -316,7 +330,7 @@ struct Simulation::Impl {
     std::vector<int> finalized_count;
     std::vector<double> report_cpu_samples;
 
-    // ---- External baseline schedulers (Exp2, tex 4009-4024) ---------------
+    // ---- External baseline schedulers (Exp2, tex 4042-4057) ---------------
     // Ref. [22] FedDQN: per-node DQN agent, K-means task priority, federated
     // averaging. Ref. [37]: fluctuation-aware expected-load placement on
     // current measurements. Ref. [38]: multi-timescale EWMA rate prediction
@@ -408,7 +422,15 @@ struct Simulation::Impl {
         n.uplink_free = start + bytes / LINK_BYTES_PER_S;
         return n.uplink_free + NET_FOG_CLOUD_S;
     }
-    void bytes(int e, const char* cat, size_t b) { A(e).add(cat, static_cast<double>(b)); }
+    // Delegation traffic B_del (tex 3744-3750) is part of recovery traffic.
+    static constexpr const char* kDelegationParent = "b_rec";
+    // b_rec_other is the recovery traffic outside B_del, kept so tests can
+    // check b_rec = b_rec_other + b_del exactly.
+    void bytes(int e, const char* cat, size_t b) {
+        if (std::strcmp(cat, "b_del") == 0) A(e).add(kDelegationParent, static_cast<double>(b));
+        if (std::strcmp(cat, "b_rec") == 0) A(e).add("b_rec_other", static_cast<double>(b));
+        A(e).add(cat, static_cast<double>(b));
+    }
 
     // ---- setup ----------------------------------------------------------
     void attestNode(int j) {
@@ -616,41 +638,69 @@ struct Simulation::Impl {
         n.win_start = now;
         const int e = epochAt(now);
         A(e).sample("queue_occupancy", st.Q);
+        // SR_i(t) = (i, e, q_i, t, W_i, Q_i), signed over STAT || SR (tex 831-845).
         CpuTimer t;
-        Bytes msg;
-        putU32(msg, static_cast<uint32_t>(j));
-        putU64(msg, ++n.seq);
-        for (double x : {st.W, st.Q, st.L}) putU64(msg, static_cast<uint64_t>(x * 1e9));
+        StatusReport sr;
+        sr.i = static_cast<uint32_t>(j);
+        sr.e = static_cast<uint32_t>(e);
+        sr.q = ++n.seq;
+        sr.t = now;
+        sr.W = st.W;
+        sr.Q = st.Q;
+        // The KRM's own latency monitor (tex 873-875), outside the signed SR.
+        const double L_obs = st.L;
+        const Bytes msg = statusMessage(sr);
         Bytes sig = n.key->sign(msg);
         cpu(j, e, t.ms());
         bytes(e, "b_coord", msg.size() + sig.size());
         std::shared_ptr<SigningKey> key = n.key;
         const uint64_t inc = n.incarnation;
-        at(now + NET_KRM_S, [this, j, msg, sig, key, st, e, inc]() {
-            enqueue(KRM, e, [this, j, msg, sig, key, st, inc]() {
+        at(now + NET_KRM_S, [this, j, msg, sig, key, sr, e, inc, L_obs]() {
+            enqueue(KRM, e, [this, j, msg, sig, key, sr, inc, L_obs]() {
                 CpuTimer t2;
-                const bool ok = verifySignature(key->pkey(), msg, sig);
+                const bool ok = verifySignature(key->pkey(), msg, sig) && msg == statusMessage(sr);
                 const double ms = t2.ms();
-                return Done{ms, [this, j, ok, st, inc]() {
+                return Done{ms, [this, j, ok, sr, inc, L_obs]() {
                     if (!ok) throw std::runtime_error("telemetry signature rejected");
-                    if (nodes[j].incarnation != inc || !views[j].attested) return;
-                    View& v = views[j];
-                    v.cur = st;
-                    v.cur.Rel = v.rel;
-                    v.hat = ewma(v.cur, v.hat, w2.alpha);
-                    baselineObserve(j, v.cur);
-                    v.t_state = now;
+                    if (nodes[j].incarnation != inc || !views[j].attested) return;  // Attest(F_i)
+                    acceptStatus(j, sr, L_obs);
                 }};
             });
         });
     }
 
+    // Valid_stat (tex 848-866): current epoch, q_i > q_i^last, Fresh,
+    // RangeValid; on acceptance q_i^last <- q_i. Rejected reports are discarded
+    // and counted per reason.
+    bool acceptStatus(int j, const StatusReport& sr, double L_obs) {
+        View& v = views[j];
+        switch (validStatus(sr, static_cast<uint32_t>(epochAt(now)), v.q_last, now, TELEMETRY_FRESH_S)) {
+        case StatusCheck::WrongEpoch: audit.status_rejected_epoch++; return false;
+        case StatusCheck::Replayed: audit.status_rejected_replay++; return false;
+        case StatusCheck::Stale: audit.status_rejected_stale++; return false;
+        case StatusCheck::OutOfRange: audit.status_rejected_range++; return false;
+        case StatusCheck::Ok: break;
+        }
+        v.q_last = sr.q;
+        audit.status_accepted++;
+        v.cur.W = sr.W;
+        v.cur.Q = sr.Q;
+        v.cur.L = L_obs;
+        v.cur.Rel = v.rel;
+        v.hat = ewma(v.cur, v.hat, w2.alpha);
+        baselineObserve(j, v.cur);
+        v.t_state = now;
+        return true;
+    }
+
     bool fresh(int j) const { return now - views[j].t_state <= TELEMETRY_FRESH_S; }
 
+    static constexpr uint64_t kPredictFlops = 12;  // multiply-adds in predict()
     Prediction pred(int j) const {
         const View& v = views[j];
         NodeState h = cfg.scheduler == Scheduler::Reactive ? v.cur : v.hat;
         h.Rel = v.rel;
+        countFlops(kPredictFlops);  // Cap, FE, Risk (Phase II Steps 3-5)
         if (cfg.scheduler == Scheduler::NoRisk) return predictNoRisk(h, v.available, fresh(j), w2);
         return predict(h, v.available, fresh(j), w2);
     }
@@ -687,12 +737,8 @@ struct Simulation::Impl {
         des[e].resize(domains.size());
         for (size_t i = 0; i < domains.size(); ++i) {
             Domain& d = domains[i];
-            // Rebalance to the home node when it is available again.
-            if (d.owner != d.home && views[d.home].available && views[d.home].attested) {
-                d.owner = d.home;
-                d.gen_counter++;
-                d.rotate = true;
-            }
+            // Ownership changes only through failover (tex 1891-1901): a
+            // domain stays with its failover target in later epochs.
             if (d.rotate) {
                 d.kv++;
                 d.keys[d.kv] = randomBytes(32);
@@ -793,6 +839,10 @@ struct Simulation::Impl {
         de.t_regd.assign(nr, -1);
         de.scope_nodes.insert(d.owner);
         nodes[d.owner].ep_assigned[e] += static_cast<int64_t>(nr);
+        // KRM admits the manifest only if |E_i,e| d_max < n_P (tex 686-696, 2625-2634).
+        if (!ops.pub().sumFits(nr, D_MAX))
+            throw std::runtime_error("manifest refused: |E| d_max >= n_P");
+        audit.manifests_range_checked++;
         // Manifest M = (i, e, D, E, v) and digest h (KRM).
         CpuTimer tm;
         Bytes man;
@@ -883,6 +933,11 @@ struct Simulation::Impl {
             Envelope& env = de.env[idx];
             env.aad = aadFor(de, r);
             const uint64_t ctr = ++d.counter[r.sensor];  // durably advanced first
+            switch (keyUsePolicy(d.key_uses[de.kv]++, AEAD_KEY_USE_LIMIT)) {
+            case KeyUse::Refuse: throw std::runtime_error("AEAD key used past its limit without rotation");
+            case KeyUse::Rotate: d.rotate = true; audit.key_rotations_forced++; break;
+            case KeyUse::Ok: break;
+            }
             env.nonce = makeNonce(static_cast<uint32_t>(r.sensor), ctr);
             Bytes pt;
             putU32(pt, r.d);
@@ -978,6 +1033,7 @@ struct Simulation::Impl {
                 bool lost_state = false;  // j crashed (enclave state lost) during this epoch
                 for (const auto& f : de.fails) lost_state |= f.node == j;
                 if (!de.writer_changed[r.k] && !lost_state) audit.unauthorized_unexplained++;
+                if (de.writer_changed[r.k] && !lost_state) audit.unauthorized_reassigned++;
                 return {};
             }
             LocalDE& L = localDE(j, de);
@@ -1312,9 +1368,25 @@ struct Simulation::Impl {
         if (now > end_time) return;
         at(now + ASSESS_INTERVAL_S, [this]() { periodicAssessment(); });
         if (cfg.scheduler == Scheduler::Ref22 && ++assess_rounds % DQN_FED_PERIOD == 0) federatedAverage();
+        // Status_i(t) (tex 1029-1046): critical owners undergo recovery-mode
+        // assessment, unavailable ones a failover request; stable owners are
+        // not assessed periodically (their missing checkpoint-due reports are
+        // still assessed at each checkpoint due time). The external baseline
+        // schedulers decide every period by their own rules.
         for (auto& row : des)
-            for (auto& dep : row)
-                if (dep && !dep->finalized && now >= dep->t0) assess(*dep, false);
+            for (auto& dep : row) {
+                if (!dep || dep->finalized || now < dep->t0) continue;
+                if (!baselineScheduler()) {
+                    const NodeStatus st = classify(pred(dep->owner), domains[dep->i].aflto.tau.tau_r);
+                    if (!needsAssessment(st)) {
+                        audit.assess_skipped_stable++;
+                        continue;
+                    }
+                    if (st == NodeStatus::Critical) audit.assess_critical++;
+                    else audit.assess_unavailable++;
+                }
+                assess(*dep, false);
+            }
     }
 
     double vop(const DE& de, int64_t* due_out = nullptr) const {
@@ -1338,11 +1410,19 @@ struct Simulation::Impl {
             DE& de = *dp;
             if (de.finalized) return {};
             if (baselineScheduler() && !detection && views[de.owner].available) {
-                MeasuredTimer mt;
+                // Model inference is scheduling overhead (tex 4095-4098):
+                // charged to the KRM; training is reported separately.
+                CpuTimer mt;
                 const int cand = baselineDecide(de);
-                A(de.e).sample("scheduler_cpu_ms", mt.ms());
-                return {0.0, [this, dp, cand, t_enq]() {
-                    A(dp->e).sample("scheduling_latency_ms", (now - t_enq) * 1000.0);
+                // Exclude training by operation counts, so the inference
+                // charge can never be negative.
+                const double ms = modelMs(mt.ops() - de.train_ops_pending);
+                de.train_ops_pending = OpCounts{};
+                A(de.e).sample("scheduler_cpu_ms", ms);
+                return {ms, [this, dp, cand, t_enq, ms]() {
+                    const double lat_ms = (now - t_enq) * 1000.0;
+                    if (lat_ms + 1e-9 < ms) audit.sched_latency_below_cpu++;  // inference not on the clock
+                    A(dp->e).sample("scheduling_latency_ms", lat_ms);
                     if (cand >= 0) delegateActive(*dp, cand);
                 }};
             }
@@ -1367,9 +1447,12 @@ struct Simulation::Impl {
                 views[de.backup].available && nodes[de.backup].alive)
                 cand = de.backup;
             const double ms = t.ms();
-            return {ms, [this, dp, mode, ru, tau, cand, avail, t_enq, detection]() {
+            A(de.e).sample("scheduler_cpu_ms", ms);
+            return {ms, [this, dp, mode, ru, tau, cand, avail, t_enq, detection, ms]() {
                 DE& de = *dp;
-                A(de.e).sample("scheduling_latency_ms", (now - t_enq) * 1000.0);
+                const double lat_ms = (now - t_enq) * 1000.0;
+                if (lat_ms + 1e-9 < ms) audit.sched_latency_below_cpu++;
+                A(de.e).sample("scheduling_latency_ms", lat_ms);
                 (void)detection;
                 execute(de, mode, ru, tau, cand, avail);
             }};
@@ -1522,7 +1605,7 @@ struct Simulation::Impl {
         DqnAgent& ag = dqn[own];
         const std::vector<double> s = dqnState(de);
         const auto key = std::make_pair(de.i, de.e);
-        MeasuredTimer train;
+        CpuTimer train;  // replay training: reported as training_cpu_ms, not charged
         auto it = dqn_pending.find(key);
         if (it != dqn_pending.end()) {
             // Reward of the previous decision on this domain-epoch: lower
@@ -1540,7 +1623,9 @@ struct Simulation::Impl {
             }
             dqn_pending.erase(it);
         }
-        A(de.e).add("training_cpu_ms", train.ms());
+        const OpCounts train_ops = train.ops();
+        A(de.e).add("training_cpu_ms", modelMs(train_ops));
+        de.train_ops_pending += train_ops;
         std::sort(cand.begin(), cand.end(), [&](int a, int b) {
             return views[a].cur.W != views[b].cur.W ? views[a].cur.W < views[b].cur.W : a < b;
         });
@@ -1607,7 +1692,7 @@ struct Simulation::Impl {
     // model upload and download are coordination traffic (B_fed).
     void federatedAverage() {
         if (dqn.empty()) return;
-        MeasuredTimer t;
+        CpuTimer t;
         const size_t P = static_cast<size_t>(dqn[0].net.numParameters());
         std::vector<double> g(P, 0.0);
         double tot = 0;
@@ -1621,6 +1706,7 @@ struct Simulation::Impl {
             part++;
         }
         for (double& x : g) x /= tot;
+        countFlops(static_cast<uint64_t>(P) * static_cast<uint64_t>(part + 1));  // weighted sum + scaling
         for (size_t j = 0; j < dqn.size(); ++j)
             if (nodes[j].alive) dqn[j].net.setWeights(g);
         const int e = epochAt(now);
@@ -1630,6 +1716,7 @@ struct Simulation::Impl {
     }
 
     void execute(DE& de, RecoveryMode mode, double ru, const Thresholds& tau, int cand, bool avail) {
+        de.mode = mode;  // Mode_i(t) carried in the commitment
         if (de.finalized) return;
         for (auto& f : de.fails)
             if (f.owner && !f.fenced && f.t_detect >= 0 && f.node == de.owner) f.assessed = true;
@@ -1690,33 +1777,79 @@ struct Simulation::Impl {
 
     // Layer I: DSP_i(t) and, for active delegation, a signed credential and
     // scoped keys; sensors re-route the delegated slots once installed.
+    // DSP_i(t) = (i, e, g, h, m*, {Ref(CP)}, Pred_l, t_exp^del) (tex 1765-1772)
+    // and, for active delegation, a signed credential binding domain,
+    // recipient, epoch, generation, key version, slots and expiry
+    // (tex 1776-1781). The recipient checks the credential before it writes.
+    // Delegation traffic is recovery traffic B_del (tex 3744-3750).
     void sendDsp(DE& de, int cand, std::vector<int> slots) {
         DE* dp = &de;
         enqueue(KRM, de.e, [this, dp, cand, slots]() -> Done {
             DE& de = *dp;
             CpuTimer t;
-            Bytes dsp;
-            putU32(dsp, static_cast<uint32_t>(de.i));
-            putU32(dsp, static_cast<uint32_t>(de.e));
-            putU32(dsp, de.gen);
-            dsp.insert(dsp.end(), de.h.begin(), de.h.end());
-            putU32(dsp, static_cast<uint32_t>(de.m));
-            for (int k = 0; k < de.m; ++k) putU32(dsp, de.reg[k].version);
-            putU32(dsp, de.kv);
-            for (int k : slots) putU32(dsp, static_cast<uint32_t>(k));
-            putU64(dsp, static_cast<uint64_t>(de.t_end * 1e6));  // t_exp^del
+            const Prediction pl = pred(cand);
+            const double t_exp = de.t_end;
+            DspFields df;
+            df.i = static_cast<uint32_t>(de.i);
+            df.e = static_cast<uint32_t>(de.e);
+            df.g = de.gen;
+            df.h = Bytes(de.h.begin(), de.h.end());
+            df.m = static_cast<uint32_t>(de.m);
+            for (int k = 0; k < de.m; ++k) df.versions.push_back(de.reg[k].version);
+            df.cap = pl.cap;
+            df.fe = pl.fe;
+            df.risk = pl.risk;
+            df.t_exp = t_exp;  // t_exp^del
+            const Bytes dsp = dspMessage(df);
             Bytes sig = krm_key.sign(dsp);
+            Bytes cred, csig;
+            if (!slots.empty()) {
+                DelegationFields cf;
+                cf.i = df.i;
+                cf.cand = static_cast<uint32_t>(cand);
+                cf.e = df.e;
+                cf.g = de.gen;
+                cf.kv = de.kv;
+                for (int k : slots) cf.slots.push_back(static_cast<uint32_t>(k));
+                cf.t_exp = t_exp;
+                cred = delegationCredential(cf);
+                csig = krm_key.sign(cred);
+                audit.delegation_credentials_issued++;
+            }
             const double ms = t.ms();
-            return {ms, [this, dp, cand, slots, dsp, sig]() {
+            return {ms, [this, dp, cand, slots, dsp, sig, cred, csig]() {
                 DE& de = *dp;
-                bytes(de.e, "b_coord", dsp.size() + sig.size());
+                bytes(de.e, "b_del", dsp.size() + sig.size() + cred.size() + csig.size());
                 if (slots.empty()) return;
-                provision(de.i, cand, {de.kv}, de.e, "b_coord", [this, dp, cand, slots]() {
+                provision(de.i, cand, {de.kv}, de.e, "b_del", [this, dp, cand, slots, cred, csig]() {
                     DE& de = *dp;
                     if (de.finalized) return;
+                    CpuTimer tv;
+                    const CredCheck cc = checkCredential(cred, csig, krm_key.pkey(), kDelRecipientOff, kDelGenOff,
+                                                         static_cast<uint32_t>(cand), de.gen, now);
+                    cpu(cand, de.e, tv.ms());
+                    if (cc == CredCheck::BadSignature) throw std::runtime_error("delegation credential rejected");
+                    if (cc == CredCheck::WrongRecipient)
+                        throw std::runtime_error("delegation credential bound to another recipient");
+                    if (cc != CredCheck::Ok) {
+                        // Stale generation or expired credential: the recipient
+                        // refuses and reports it; the KRM returns the slots to
+                        // the current owner (keys, route update, U_due resend).
+                        (cc == CredCheck::StaleGeneration ? audit.delegation_stale : audit.delegation_expired)++;
+                        std::vector<int> back;
+                        for (int k : slots)
+                            if (de.writer[k] == cand) back.push_back(k);
+                        de.rc.active = false;
+                        if (!back.empty())
+                            at(now + NET_KRM_S, [this, dp, back]() {
+                                if (!dp->finalized) reassignOrphans(*dp, back);
+                            });
+                        return;
+                    }
+                    audit.delegation_credentials_verified++;
                     LocalDE& L = localDE(cand, de);
                     L.gen = de.gen;
-                    routeUpdate(de, slots, cand, "b_coord");
+                    routeUpdate(de, slots, cand, "b_del");
                     de.rc.active = false;
                 });
             }};
@@ -1872,26 +2005,54 @@ struct Simulation::Impl {
             putU32(rc, de.gen);
             putU32(rc, de.kv);
             for (int k : slots) putU32(rc, static_cast<uint32_t>(k));
-            putU64(rc, static_cast<uint64_t>(de.deadline * 1e6));
+            putU64(rc, static_cast<uint64_t>(de.deadline * 1e6));  // t_exp^rec
             Bytes sig = krm_key.sign(rc);
-            // FSM_i(t): manifest digest and Ref(CP) of registered checkpoints.
-            size_t fsm = 32 + 16;
-            for (int k = 0; k < de.m; ++k)
-                if (de.reg[k].version > 0) fsm += 40;
+            // FSM_i(t) = (i, e, g, M, {Ref(CP)}) built from I_rec (tex 1903-1912)
+            // and signed by the KRM; Ref(CP) = (k, version, H(CP)).
+            FsmFields ff;
+            ff.i = static_cast<uint32_t>(de.i);
+            ff.e = static_cast<uint32_t>(de.e);
+            ff.g = de.gen;
+            ff.h = Bytes(de.h.begin(), de.h.end());
+            for (int k = 0; k < de.m; ++k) {
+                const SlotReg& g = de.reg[k];
+                if (g.version == 0) continue;
+                const auto dg = sha256(g.src ? g.src->msg : Bytes{});
+                ff.refs.push_back({static_cast<uint32_t>(k), g.version, Bytes(dg.begin(), dg.end())});
+            }
+            const Bytes fsm = fsmMessage(ff);
+            Bytes fsig = krm_key.sign(fsm);
             const double ms = t.ms();
-            return {ms, [this, dp, slots, cand, fr_idx, rc, sig, fsm]() {
+            return {ms, [this, dp, slots, cand, fr_idx, rc, sig, fsm, fsig]() {
                 DE& de = *dp;
-                bytes(de.e, "b_rec", rc.size() + sig.size() + fsm);
+                bytes(de.e, "b_rec", rc.size() + sig.size() + fsm.size() + fsig.size());
                 if (fr_idx != SIZE_MAX) de.fails[fr_idx].t_owner = now + NET_KRM_S;
                 const uint64_t inc = nodes[cand].incarnation;
-                at(now + NET_KRM_S, [this, dp, slots, cand, fr_idx, rc, sig, inc]() {
+                at(now + NET_KRM_S, [this, dp, slots, cand, fr_idx, rc, sig, fsm, fsig, inc]() {
                     if (!nodes[cand].alive || nodes[cand].incarnation != inc) return;
-                    enqueue(cand, dp->e, [this, dp, slots, cand, fr_idx, rc, sig]() -> Done {
+                    enqueue(cand, dp->e, [this, dp, slots, cand, fr_idx, rc, sig, fsm, fsig]() -> Done {
                         if (dp->finalized) return {};
                         CpuTimer t2;
-                        if (!verifySignature(krm_key.pkey(), rc, sig))
-                            throw std::runtime_error("recovery credential rejected");
+                        // Valid_rec (tex 2802-2812): KRM signature, recipient
+                        // binding, current generation, not expired; and the
+                        // signed FSM the replacement restores from.
+                        const CredCheck cc = checkCredential(rc, sig, krm_key.pkey(), kRecRecipientOff, kRecGenOff,
+                                                             static_cast<uint32_t>(cand), dp->gen, now);
+                        if (cc == CredCheck::BadSignature) throw std::runtime_error("recovery credential rejected");
+                        if (cc == CredCheck::WrongRecipient)
+                            throw std::runtime_error("recovery credential bound to another recipient");
+                        if (cc != CredCheck::Ok) {
+                            // Superseded (newer generation) or expired: refused.
+                            (cc == CredCheck::StaleGeneration ? audit.recovery_cred_stale : audit.recovery_cred_expired)++;
+                            return {t2.ms(), nullptr};
+                        }
+                        // The FSM was signed with the credential under the same
+                        // generation, so a current credential implies a current FSM.
+                        if (!checkFsm(fsm, fsig, krm_key.pkey(), static_cast<uint32_t>(dp->i),
+                                      static_cast<uint32_t>(dp->e), dp->gen))
+                            throw std::runtime_error("failover state manifest rejected");
                         const double ms2 = t2.ms();
+                        audit.recovery_creds_verified++;
                         return {ms2, [this, dp, slots, cand, fr_idx]() {
                             if (dp->finalized) return;
                             std::vector<uint32_t> versions = {dp->kv};
@@ -1954,21 +2115,28 @@ struct Simulation::Impl {
                         if (de.finalized) return;
                         routeUpdate(de, slots, cand, "b_rec");
                         // Sensors apply the new route and retransmit their
-                        // missing envelopes together (tex 1944-1946): every
-                        // report generated before the update reaches them,
-                        // including ones sent to the failed writer while the
-                        // old route was still in force.
+                        // missing envelopes together (tex 1944-1946). The
+                        // retransmission set is U_due = E_due \ R over the
+                        // whole domain-epoch (tex 1540-1548), not only the
+                        // transferred slots: a report sent to the failed
+                        // writer on a stale route (e.g. a slot delegated
+                        // away just before the crash) is missing too. Every
+                        // report generated before the update reaches the
+                        // sensors counts as due; acknowledged envelopes are
+                        // not resent (requestRetransmission).
                         std::vector<uint32_t> miss;
                         const double arrival = now + NET_KRM_S;
                         const bool replica = cfg.recovery == Recovery::Ref37 && cand == de.backup;
-                        for (int k : slots)
+                        const std::set<int> moved(slots.begin(), slots.end());
+                        for (int k = 0; k < de.m; ++k)
                             for (uint32_t idx : de.E[k]) {
                                 if (de.reg_flag[idx] || de.rep[idx].t_gen > arrival) continue;
-                                if (replica && de.rep_held[idx]) {
+                                if (replica && moved.count(k) && de.rep_held[idx]) {
                                     de.resent[idx] = 1;          // re-included from the replica copy
                                     admit(de, idx, cand, now);   // local, no sensor traffic
                                     audit.replica_reincluded++;
                                 } else {
+                                    if (!moved.count(k) && de.lost_at[idx] >= 0) audit.lost_outside_moved++;
                                     miss.push_back(idx);
                                 }
                             }
@@ -2037,6 +2205,7 @@ struct Simulation::Impl {
     void requestFinalize(DE& de) {
         if (de.finalized || de.finalize_queued) return;
         de.finalize_queued = true;
+        de.t_freeze = now;  // registrations queued after this are rejected (finalized)
         DE* dp = &de;
         enqueue(KRM, de.e, [this, dp]() -> Done {
             DE& de = *dp;
@@ -2055,18 +2224,49 @@ struct Simulation::Impl {
             }
             uint64_t dec = 0;
             if (cfg.verify_decrypt) dec = ctx.paillier.decrypt(C.get());
-            Bytes cm;
-            putU32(cm, static_cast<uint32_t>(de.i));
-            putU32(cm, static_cast<uint32_t>(de.e));
-            putU32(cm, de.gen);
-            putBn(cm, C.get(), ops.pub().ciphertextBytes());
-            putU64(cm, static_cast<uint64_t>(nR));
+            // T_i(t) = (i, e, g, Owner, h, C_final, R_final, V_rec, Mode,
+            // Rel(t+1), RecStatus) (tex 2081-2090), signed by the KRM.
+            const bool complete = nR == static_cast<int64_t>(de.rep.size());
+            CommitFields tf;
+            tf.i = static_cast<uint32_t>(de.i);
+            tf.e = static_cast<uint32_t>(de.e);
+            tf.g = de.gen;
+            tf.owner = static_cast<uint32_t>(de.owner);
+            tf.h = Bytes(de.h.begin(), de.h.end());
+            putBn(tf.C, C.get(), ops.pub().ciphertextBytes());
+            {
+                Bytes rset;  // R_final as its report identifiers (k, q_k), committed by digest
+                for (uint32_t idx = 0; idx < de.rep.size(); ++idx)
+                    if (inR[idx]) {
+                        putU32(rset, de.rep[idx].k);
+                        putU32(rset, de.rep[idx].qk);
+                    }
+                const auto rd = sha256(rset);
+                tf.n_r = static_cast<uint64_t>(nR);
+                tf.r_digest = Bytes(rd.begin(), rd.end());
+            }
+            tf.v_rec = static_cast<double>(nR) / de.rep.size();
+            tf.mode = static_cast<uint32_t>(de.mode);
+            tf.rel = views[de.owner].rel;  // Rel(t+1)
+            tf.complete = complete;        // RecStatus: complete / partial
+            const Bytes cm = commitmentMessage(tf);
             Bytes sig = krm_key.sign(cm);
             const double ms = t.ms();
             uint64_t truth = 0;
             for (uint32_t idx = 0; idx < de.rep.size(); ++idx)
                 if (inR[idx]) truth += de.rep[idx].d;
-            return {ms, [this, dp, nR, dec, truth, cm, sig]() { finalize(*dp, nR, dec, truth, cm.size() + sig.size()); }};
+            return {ms, [this, dp, nR, dec, truth, cm, sig]() {
+                // The cloud accepts (T, sigma) after verifying the signature,
+                // the finalized ownership generation and epoch-level
+                // uniqueness (tex 2097-2099).
+                DE& de = *dp;
+                CpuTimer tc;
+                const CommitCheck cc = checkCommitment(cm, sig, krm_key.pkey(), de.gen, cloud_commits);
+                cpu(CLOUD, de.e, tc.ms());
+                if (cc != CommitCheck::Ok) throw std::runtime_error("cloud rejected the commitment");
+                audit.commitments_verified++;
+                finalize(de, nR, dec, truth, cm.size() + sig.size());
+            }};
         });
     }
 
@@ -2077,7 +2277,9 @@ struct Simulation::Impl {
         const double N = static_cast<double>(de.rep.size());
         const double v_rec = nR / N;
         const bool succ = nR == static_cast<int64_t>(de.rep.size());
-        const bool commit = now <= de.deadline + 1e-9 + 1.0 && nR > 0;
+        // Commit_j: authenticated finalization of the state frozen no later
+        // than the deadline (tex 4431-4433); the cloud verified it above.
+        const bool commit = committedBy(de.t_freeze, de.deadline);
         bytes(e, "b_coord", commit_bytes);
         if (nR != de.n_reg) audit.coverage_violations++;
         a.sample("v_rec", v_rec);
@@ -2104,6 +2306,7 @@ struct Simulation::Impl {
         a.sample("aggregation_latency_ms", (now - de.t_end) * 1000.0);
         a.sample("m_selected", de.m);
         a.sample("plan_cap", de.plan_cap);
+        a.add("training_cpu_ms", 0.0);  // present for every scheduler (Ref22 adds its training)
         a.sample("plan_risk", de.plan_risk);
         a.sample("plan_a", de.plan_a);
         a.sample("plan_b", de.plan_b);
@@ -2264,10 +2467,14 @@ struct Simulation::Impl {
         for (int e = 0; e < cfg.num_epochs; ++e)
             if (finalized_count[e] != static_cast<int>(domains.size()))
                 throw std::logic_error("epoch " + std::to_string(e) + " not finalized");
+        // Generations every domain went through, read from the domains
+        // themselves so any increment outside failover is counted.
+        audit.generation_changes = 0;
+        for (const Domain& d : domains) audit.generation_changes += d.gen_counter;
         audit.modeled_cpu_ms = ctx.cal.model.ms(threadOps() - ops0);
         audit.measured_cpu_ms = threadCpuMs() - cpu0;
         std::vector<EpochMetrics> out(cfg.num_epochs);
-        static const char* kTotals[] = {"b_data", "b_coord", "b_rec", "storage_bytes", "checkpoint_bytes",
+        static const char* kTotals[] = {"b_data", "b_coord", "b_rec", "b_del", "storage_bytes", "checkpoint_bytes",
                                         "checkpoint_cpu_ms", "fog_cpu_ms", "krm_cpu_ms", "cloud_cpu_ms",
                                         "sensor_cpu_ms", "migrations", "failovers", "micro_recoveries",
                                         "delegations_active", "delegations_standby", "included_reports",
@@ -2371,6 +2578,89 @@ PartitionCosts calibrateCosts(const PaillierKeyPair& kp, const CostModel& model)
     return c;
 }
 
+namespace {
+uint64_t fixed9(double x) { return static_cast<uint64_t>(std::llround(x * 1e9)); }
+uint64_t micros(double t) { return static_cast<uint64_t>(t * 1e6); }
+}  // namespace
+
+Bytes dspMessage(const DspFields& f) {
+    Bytes b = {'D', 'S', 'P'};
+    putU32(b, f.i);
+    putU32(b, f.e);
+    putU32(b, f.g);
+    b.insert(b.end(), f.h.begin(), f.h.end());
+    putU32(b, f.m);
+    for (uint32_t v : f.versions) putU32(b, v);
+    for (double x : {f.cap, f.fe, f.risk}) putU64(b, fixed9(x));
+    putU64(b, micros(f.t_exp));
+    return b;
+}
+
+Bytes delegationCredential(const DelegationFields& f) {
+    Bytes b = {'D', 'E', 'L'};
+    putU32(b, f.i);
+    putU32(b, f.cand);
+    putU32(b, f.e);
+    putU32(b, f.g);
+    putU32(b, f.kv);
+    for (uint32_t k : f.slots) putU32(b, k);
+    putU64(b, micros(f.t_exp));
+    return b;
+}
+
+Bytes fsmMessage(const FsmFields& f) {
+    Bytes b = {'F', 'S', 'M'};
+    putU32(b, f.i);
+    putU32(b, f.e);
+    putU32(b, f.g);
+    b.insert(b.end(), f.h.begin(), f.h.end());
+    for (const auto& r : f.refs) {
+        putU32(b, r.k);
+        putU32(b, r.version);
+        b.insert(b.end(), r.digest.begin(), r.digest.end());
+    }
+    return b;
+}
+
+bool checkFsm(const Bytes& fsm, const Bytes& sig, EVP_PKEY* krm_pub, uint32_t i, uint32_t e, uint32_t g_cur) {
+    if (!verifySignature(krm_pub, fsm, sig)) return false;
+    return getU32(fsm, kFsmDomainOff) == i && getU32(fsm, kFsmEpochOff) == e && getU32(fsm, kFsmGenOff) == g_cur;
+}
+
+Bytes commitmentMessage(const CommitFields& f) {
+    Bytes b = {'C', 'M', 'T'};
+    putU32(b, f.i);
+    putU32(b, f.e);
+    putU32(b, f.g);
+    putU32(b, f.owner);
+    b.insert(b.end(), f.h.begin(), f.h.end());
+    b.insert(b.end(), f.C.begin(), f.C.end());
+    putU64(b, f.n_r);
+    b.insert(b.end(), f.r_digest.begin(), f.r_digest.end());
+    putU64(b, fixed9(f.v_rec));
+    putU32(b, f.mode);
+    putU64(b, fixed9(f.rel));
+    putU32(b, f.complete ? 1u : 0u);
+    return b;
+}
+
+CredCheck checkCredential(const Bytes& msg, const Bytes& sig, EVP_PKEY* krm_pub, size_t recipient_off,
+                          size_t gen_off, uint32_t recipient, uint32_t g_cur, double now) {
+    if (msg.size() < 8 || !verifySignature(krm_pub, msg, sig)) return CredCheck::BadSignature;
+    if (getU32(msg, recipient_off) != recipient) return CredCheck::WrongRecipient;
+    if (getU32(msg, gen_off) != g_cur) return CredCheck::StaleGeneration;
+    if (!(now * 1e6 < static_cast<double>(getU64(msg, msg.size() - 8)))) return CredCheck::Expired;
+    return CredCheck::Ok;
+}
+
+CommitCheck checkCommitment(const Bytes& cm, const Bytes& sig, EVP_PKEY* krm_pub, uint32_t g_final,
+                            std::set<std::pair<uint32_t, uint32_t>>& accepted) {
+    if (!verifySignature(krm_pub, cm, sig)) return CommitCheck::BadSignature;
+    if (getU32(cm, kCmtGenOff) != g_final) return CommitCheck::StaleGeneration;
+    if (!accepted.insert({getU32(cm, kCmtDomainOff), getU32(cm, kCmtEpochOff)}).second) return CommitCheck::Duplicate;
+    return CommitCheck::Ok;
+}
+
 }  // namespace plosha
 
 namespace plosha {
@@ -2390,11 +2680,41 @@ std::string hostName() {
 }
 }  // namespace
 
-Calibration calibrate(const PaillierKeyPair& kp) {
+Calibration calibrate(const PaillierKeyPair& kp, int load_threads) {
+    if (load_threads < 1) throw std::invalid_argument("calibration needs at least one thread");
+    // Every thread measures the primitives at the same time; each cost is the
+    // median over threads, so the model reflects CPU cost under the load
+    // the experiments run at (one process, load_threads worker threads).
+    std::vector<Calibration> per(static_cast<size_t>(load_threads));
+    std::vector<std::string> errs(per.size());
+    std::vector<std::thread> pool;
+    for (size_t t = 0; t < per.size(); ++t)
+        pool.emplace_back([&, t]() {
+            try {
+                per[t].model = measureCostModel(kp);
+            } catch (const std::exception& ex) {
+                errs[t] = ex.what();
+            }
+        });
+    for (auto& th : pool) th.join();
+    for (const auto& e : errs)
+        if (!e.empty()) throw std::runtime_error("calibration thread failed: " + e);
+    auto med = [&](auto get) {
+        std::vector<double> v;
+        for (const auto& c : per) v.push_back(get(c));
+        std::sort(v.begin(), v.end());
+        const size_t n = v.size();
+        return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+    };
     Calibration c;
-    c.model = measureCostModel(kp);
-    c.costs = calibrateCosts(kp, c.model);
+    for (int i = 0; i < kOpCount; ++i) {
+        c.model.call_ms[i] = med([i](const Calibration& x) { return x.model.call_ms[i]; });
+        c.model.byte_ms[i] = med([i](const Calibration& x) { return x.model.byte_ms[i]; });
+    }
+    if (!c.model.valid()) throw std::runtime_error("calibration produced an invalid cost model");
+    c.costs = calibrateCosts(kp, c.model);  // deterministic function of the model
     c.paillier_bits = kp.pub().bits();
+    c.load_threads = load_threads;
     c.created_utc = utcNow();
     c.host = hostName();
     return c;
@@ -2404,11 +2724,12 @@ void writeCalibration(const Calibration& c, const std::string& path) {
     std::ofstream f(path);
     if (!f) throw std::runtime_error("cannot write calibration " + path);
     f.precision(17);
-    f << "# PLOSHA-RMFR calibration (fixed before test evaluation; tex 3889-3893)\n";
+    f << "# PLOSHA-RMFR calibration (fixed before test evaluation; tex 3922-3926)\n";
     f << "format 1\n";
     f << "created_utc " << c.created_utc << "\n";
     f << "host " << c.host << "\n";
     f << "paillier_bits " << c.paillier_bits << "\n";
+    f << "load_threads " << c.load_threads << "\n";
     for (int i = 0; i < kOpCount; ++i) {
         f << "call_ms." << opName(i) << " " << c.model.call_ms[i] << "\n";
         f << "byte_ms." << opName(i) << " " << c.model.byte_ms[i] << "\n";
@@ -2449,6 +2770,11 @@ Calibration readCalibration(const std::string& path) {
     c.created_utc = need("created_utc");
     c.host = need("host");
     c.paillier_bits = static_cast<int>(num("paillier_bits"));
+    {
+        const double lt = num("load_threads");
+        if (!(lt >= 1 && lt == std::floor(lt) && lt <= 4096)) throw std::runtime_error("calibration: bad load_threads");
+        c.load_threads = static_cast<int>(lt);
+    }
     for (int i = 0; i < kOpCount; ++i) {
         c.model.call_ms[i] = num(std::string("call_ms.") + opName(i));
         c.model.byte_ms[i] = num(std::string("byte_ms.") + opName(i));

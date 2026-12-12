@@ -25,3 +25,4 @@ schemes/plosha_rmfr/src/tests/test_*
 !schemes/plosha_rmfr/src/tests/test_*.cpp
 !schemes/plosha_rmfr/src/tests/test_*.sh
 !schemes/plosha_rmfr/src/tests/test_*.py
+schemes/plosha_rmfr/test_evidence/

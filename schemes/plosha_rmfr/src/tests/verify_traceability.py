@@ -339,7 +339,17 @@ def selftest(rows, tex_text, files, sources, log_text):
         return 1
     byid = {r["id"]: i for i, r in enumerate(rows)}
     first_eq = next(r for r in rows if r["kind"] == "EQ" and r["status"] == "MATCH" and r["tests"] and r["code"])
-    witness_row = next(r for r in rows if r["status"] in ("PARTIAL", "MISMATCH"))
+    # A difference row with a witness. When the matrix has none left (every
+    # difference fixed), a planted PARTIAL row stands in for it.
+    witness_row = next((r for r in rows if r["status"] in ("PARTIAL", "MISMATCH")), None)
+    if witness_row is None:
+        witness_row = copy.deepcopy(first_eq)
+        witness_row.update(id="PLANTED-W", status="PARTIAL", absent="E:planted_witness_marker",
+                           note="planted difference row for the self-test")
+        wrows = copy.deepcopy(rows) + [witness_row]
+    else:
+        wrows = rows
+    wbyid = {r["id"]: i for i, r in enumerate(wrows)}
     msg = split(first_eq["tests"])[0].partition(":")[2].partition("||")[0]
     eq_line = int(first_eq["tex"])
     cases = []
@@ -367,16 +377,19 @@ def selftest(rows, tex_text, files, sources, log_text):
     s2 = dict(sources); pre = split(first_eq["tests"])[0].partition(":")[0]
     s2[pre] = sources[pre].replace(msg, "planted-renamed")
     case("test message removed from source", f"{first_eq['id']}: test message not in", sources_=s2)
-    # EQ-833's witness: the signed status report has no epoch field. Plant it.
+    # The witness row's "absent" regex starts to match (the difference was
+    # fixed, or the row is wrong).
+    wspec = split(witness_row["absent"])[0]
+    wkey, _, wpat = wspec.partition(":")
     f3 = dict(files)
-    f3["E"] = files["E"] + "\n    putU32(msg, static_cast<uint32_t>(e));\n"
-    case("mismatch fixed/absent regex now matches", "EQ-833: absent-witness", files_=f3)
-    r3 = copy.deepcopy(rows); w = r3[byid[witness_row["id"]]]
+    f3[wkey] = files[wkey] + "\n" + (wpat if witness_row["id"] == "PLANTED-W" else re.sub(r"\\(.)", r"\1", wpat)) + "\n"
+    case("mismatch fixed/absent regex now matches", f"{witness_row['id']}: absent-witness", rows_=wrows, files_=f3)
+    r3 = copy.deepcopy(wrows); w = r3[wbyid[witness_row["id"]]]
     w["absent"] = ""; w["tests"] = ""; w["code"] = " ;; ".join(c for c in split(w["code"]) if not c.startswith("W:"))
     case("mismatch without witness", f"{witness_row['id']}: status {witness_row['status']} without a witness", rows_=r3)
     r4 = copy.deepcopy(rows); r4[byid[first_eq["id"]]]["tests"] = ""
     case("MATCH without test", f"{first_eq['id']}: status MATCH without any test", rows_=r4)
-    r5 = copy.deepcopy(rows); r5[byid[witness_row["id"]]]["note"] = ""
+    r5 = copy.deepcopy(wrows); r5[wbyid[witness_row["id"]]]["note"] = ""
     case("non-MATCH without note", f"{witness_row['id']}: status {witness_row['status']} without a note", rows_=r5)
     r6 = copy.deepcopy(rows); r6.append(copy.deepcopy(rows[0]))
     case("duplicate id", f"{rows[0]['id']}: duplicate id", rows_=r6)

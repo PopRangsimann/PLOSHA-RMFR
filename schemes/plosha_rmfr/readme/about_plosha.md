@@ -61,11 +61,15 @@ Every cryptographic operation runs for real, but the simulated clock is charged 
 
 The file also holds the Phase III coefficients beta_p, beta_c, beta_s and beta_rec, derived from the cost model on a development trace (tex 3874-3878). Without `--calibration` the program measures one at startup and records that in run_metadata.txt. Each run hard-checks that the modeled CPU is between 0.5x and 1.25x of the CPU it actually spent, so a calibration from another machine is refused.
 
+Thread CPU time grows when cores are shared (SMT siblings, caches, turbo limits), so calibrate under the same load you run at: `--calibrate` measures with `--threads` concurrent threads (default: all logical cores, the same default as the experiments) and records it as `load_threads`. What matters is the total number of busy threads on the machine: run one `plosha_rmfr` process with the calibrated `--threads`, or several processes whose `--threads` add up to it (run_benchmark_snp.sh calibrates with all logical cores and splits them across one process per experiment). More concurrent work than was calibrated can push the ratio below 0.5 and the run stops. The program warns at startup when its own `--threads` differs from the calibration's `load_threads`.
+
+The unit tests (`tests/test_engine`) run their scenarios on a fixed reference calibration (`tests/reference_calibration.txt`), so their outcome does not depend on the test machine's speed; only the calibration and cost-model-ratio sections use a calibration measured on the machine.
+
 Every run is checked inside the binary (E_sum = 0, coverage invariants, activation bound, thresholds in T, failure schedule applied); a violation aborts the experiment. Tests: `cd src/tests && bash run_tests.sh --no-sgx`.
 
 ### External baselines (Exp2, Exp3, Exp5, Exp6)
 
-The paper compares baselines over a common backend with matched traces (tex 3840-3847, 4006-4009, 4098-4101), so their mechanisms run inside this engine rather than in the separate programs under `schemes/`:
+The paper compares baselines over a common backend with matched traces (tex 3840-3847, 4039-4042, 4131-4134), so their mechanisms run inside this engine rather than in the separate programs under `schemes/`:
 
 | Variant | Experiments | Native mechanism kept |
 |---|---|---|

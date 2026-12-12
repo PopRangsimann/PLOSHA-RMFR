@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -21,6 +22,7 @@ using namespace plosha;
 
 namespace {
 const char* kDataset = "../../../../dataset/plosha_dataset.csv";
+const char* kReferenceCalibration = "reference_calibration.txt";
 
 struct Result {
     std::vector<EpochMetrics> ep;
@@ -80,12 +82,128 @@ std::string label(const SweepPoint& p, const std::string& k) {
 int main() {
     PaillierKeyPair kp(2048, 256, 16);
     Dataset ds(kDataset);
-    // PLOSHA_TEST_CALIBRATION=<file> replays a calibration (to reproduce a
-    // failure); the calibration used is always saved for that purpose.
+    // Two calibrations. `cal` is measured on this machine: the calibration
+    // sections and the cost-model ratio check use it. Scenario sections use a
+    // fixed reference calibration (checked in), so their simulated timing and
+    // therefore their pass/fail outcome are the same on every machine; a
+    // machine whose primitives are slower must not turn a correct recovery
+    // into a capacity failure inside a unit test.
+    // PLOSHA_TEST_CALIBRATION=<file> replaces the reference (to replay a
+    // calibration from another machine).
+    const Calibration cal = calibrate(kp);
     const char* cal_env = std::getenv("PLOSHA_TEST_CALIBRATION");
-    const Calibration cal = cal_env ? readCalibration(cal_env) : calibrate(kp);
-    writeCalibration(cal, "/tmp/plosha_test_calibration_used.txt");
-    SharedContext ctx{kp, ds, cal};
+    const Calibration refcal = readCalibration(cal_env ? cal_env : kReferenceCalibration);
+    writeCalibration(refcal, "/tmp/plosha_test_calibration_used.txt");
+    SharedContext mctx{kp, ds, cal};
+    SharedContext ctx{kp, ds, refcal};
+
+    TEST_SECTION("Credential and commitment checks refuse tampered inputs (tex 1776-1781, 2097-2099, 2802-2812)");
+    {
+        SigningKey krm, other;
+        // Delegation credential "DEL" i cand e g kv slots t_exp (as sendDsp builds it).
+        auto del = [](uint32_t cand, uint32_t g, double t_exp) {
+            Bytes c = {'D', 'E', 'L'};
+            putU32(c, 4); putU32(c, cand); putU32(c, 9); putU32(c, g); putU32(c, 1); putU32(c, 3); putU32(c, 5);
+            putU64(c, static_cast<uint64_t>(t_exp * 1e6));
+            return c;
+        };
+        const Bytes c = del(7, 2, 100.0), sg = krm.sign(c);
+        auto chk = [&](const Bytes& m, const Bytes& s, uint32_t to, uint32_t g, double now) {
+            return checkCredential(m, s, krm.pkey(), kDelRecipientOff, kDelGenOff, to, g, now);
+        };
+        ASSERT(chk(c, sg, 7, 2, 99.0) == CredCheck::Ok, "[CRED] valid delegation credential accepted");
+        Bytes bad = c; bad[20] ^= 1;
+        ASSERT(chk(bad, sg, 7, 2, 99.0) == CredCheck::BadSignature, "[CRED] tampered credential refused");
+        ASSERT(chk(c, other.sign(c), 7, 2, 99.0) == CredCheck::BadSignature, "[CRED] credential signed by another key refused");
+        ASSERT(chk(c, sg, 8, 2, 99.0) == CredCheck::WrongRecipient, "[CRED] credential for another recipient refused");
+        ASSERT(chk(c, sg, 7, 3, 99.0) == CredCheck::StaleGeneration, "[CRED] stale generation refused");
+        ASSERT(chk(c, sg, 7, 2, 100.0) == CredCheck::Expired && chk(c, sg, 7, 2, 150.0) == CredCheck::Expired,
+               "[CRED] expired credential refused (t >= t_exp)");
+        // Recovery credential: length-prefixed "REC" i cand e g kv slots t_exp (as transferSlots builds it).
+        Bytes rc;
+        putBytes(rc, Bytes{'R', 'E', 'C'});
+        putU32(rc, 4); putU32(rc, 7); putU32(rc, 9); putU32(rc, 2); putU32(rc, 1); putU32(rc, 0);
+        putU64(rc, static_cast<uint64_t>(120.0 * 1e6));
+        const Bytes rs = krm.sign(rc);
+        auto rchk = [&](uint32_t to, uint32_t g, double now) {
+            return checkCredential(rc, rs, krm.pkey(), kRecRecipientOff, kRecGenOff, to, g, now);
+        };
+        ASSERT(rchk(7, 2, 119.0) == CredCheck::Ok && rchk(6, 2, 119.0) == CredCheck::WrongRecipient &&
+                   rchk(7, 1, 119.0) == CredCheck::StaleGeneration && rchk(7, 2, 121.0) == CredCheck::Expired,
+               "[CRED] recovery credential checks recipient, generation and expiry at its own offsets");
+        // Commitment "CMT" i e g ...: cloud checks signature, generation, uniqueness.
+        Bytes cm = {'C', 'M', 'T'};
+        putU32(cm, 4); putU32(cm, 9); putU32(cm, 2); putU32(cm, 1);
+        const Bytes cs = krm.sign(cm);
+        std::set<std::pair<uint32_t, uint32_t>> acc;
+        ASSERT(checkCommitment(cm, cs, krm.pkey(), 3, acc) == CommitCheck::StaleGeneration && acc.empty(),
+               "[CMT] commitment under a stale generation refused");
+        ASSERT(checkCommitment(cm, other.sign(cm), krm.pkey(), 2, acc) == CommitCheck::BadSignature,
+               "[CMT] commitment not signed by the KRM refused");
+        ASSERT(checkCommitment(cm, cs, krm.pkey(), 2, acc) == CommitCheck::Ok, "[CMT] valid commitment accepted");
+        ASSERT(checkCommitment(cm, cs, krm.pkey(), 2, acc) == CommitCheck::Duplicate,
+               "[CMT] second commitment for the same domain-epoch refused");
+    }
+
+    TEST_SECTION("Signed DSP, delegation credential, FSM and commitment carry every tex field (tex 1765-1781, 1903-1912, 2081-2090)");
+    {
+        // Each serializer must change its bytes when any one field changes, so
+        // no field of the tex tuple can be left out of the signature.
+        auto covers = [](auto base, auto ser, auto&& muts) {
+            const Bytes ref = ser(base);
+            int missed = 0;
+            for (auto& m : muts) {
+                auto x = base;
+                m(x);
+                if (ser(x) == ref) ++missed;
+            }
+            return missed;
+        };
+        DspFields d;
+        d.i = 1; d.e = 2; d.g = 3; d.m = 4; d.h = Bytes(32, 7); d.versions = {1, 0, 2, 0};
+        d.cap = 0.5; d.fe = 0.25; d.risk = 0.125; d.t_exp = 90.0;
+        std::vector<std::function<void(DspFields&)>> dm = {
+            [](DspFields& x) { x.i++; }, [](DspFields& x) { x.e++; }, [](DspFields& x) { x.g++; },
+            [](DspFields& x) { x.m++; }, [](DspFields& x) { x.h[5] ^= 1; }, [](DspFields& x) { x.versions[1] = 9; },
+            [](DspFields& x) { x.cap += 0.01; }, [](DspFields& x) { x.fe += 0.01; }, [](DspFields& x) { x.risk += 0.01; },
+            [](DspFields& x) { x.t_exp += 1.0; }};
+        ASSERT_EQ(covers(d, dspMessage, dm), 0, "[DSP-FIELDS] DSP signs i, e, g, h, m*, Ref(CP), Pred_l (Cap, FE, Risk) and t_exp");
+        DelegationFields c;
+        c.i = 1; c.cand = 6; c.e = 2; c.g = 3; c.kv = 4; c.slots = {5, 6}; c.t_exp = 90.0;
+        std::vector<std::function<void(DelegationFields&)>> cm = {
+            [](DelegationFields& x) { x.i++; }, [](DelegationFields& x) { x.cand++; }, [](DelegationFields& x) { x.e++; },
+            [](DelegationFields& x) { x.g++; }, [](DelegationFields& x) { x.kv++; }, [](DelegationFields& x) { x.slots[1] = 7; },
+            [](DelegationFields& x) { x.t_exp += 1.0; }};
+        const Bytes cb = delegationCredential(c);
+        ASSERT(covers(c, delegationCredential, cm) == 0 && getU32(cb, kDelRecipientOff) == 6 && getU32(cb, kDelGenOff) == 3,
+               "[DEL-FIELDS] credential binds domain, recipient, epoch, generation, key version, slots and expiry");
+        FsmFields fs;
+        fs.i = 1; fs.e = 2; fs.g = 3; fs.h = Bytes(32, 7); fs.refs = {{0, 1, Bytes(32, 1)}, {3, 2, Bytes(32, 2)}};
+        std::vector<std::function<void(FsmFields&)>> fm = {
+            [](FsmFields& x) { x.i++; }, [](FsmFields& x) { x.e++; }, [](FsmFields& x) { x.g++; },
+            [](FsmFields& x) { x.h[0] ^= 1; }, [](FsmFields& x) { x.refs[1].k++; }, [](FsmFields& x) { x.refs[1].version++; },
+            [](FsmFields& x) { x.refs[0].digest[9] ^= 1; }, [](FsmFields& x) { x.refs.pop_back(); }};
+        ASSERT_EQ(covers(fs, fsmMessage, fm), 0, "[FSM-FIELDS] FSM signs i, e, g, M and every Ref(CP) = (k, version, H(CP))");
+        SigningKey krm, other;
+        const Bytes fb = fsmMessage(fs), fsig = krm.sign(fb);
+        ASSERT(checkFsm(fb, fsig, krm.pkey(), 1, 2, 3), "[FSM] valid FSM accepted");
+        ASSERT(!checkFsm(fb, other.sign(fb), krm.pkey(), 1, 2, 3), "[FSM] FSM not signed by the KRM refused");
+        ASSERT(!checkFsm(fb, fsig, krm.pkey(), 1, 2, 4) && !checkFsm(fb, fsig, krm.pkey(), 2, 2, 3) &&
+                   !checkFsm(fb, fsig, krm.pkey(), 1, 3, 3),
+               "[FSM] FSM for another domain, epoch or generation refused");
+        CommitFields t;
+        t.i = 1; t.e = 2; t.g = 3; t.owner = 4; t.h = Bytes(32, 7); t.C = Bytes(512, 9); t.r_digest = Bytes(32, 5);
+        t.n_r = 10; t.v_rec = 0.5; t.rel = 0.75; t.mode = 2; t.complete = false;
+        std::vector<std::function<void(CommitFields&)>> tm = {
+            [](CommitFields& x) { x.i++; }, [](CommitFields& x) { x.e++; }, [](CommitFields& x) { x.g++; },
+            [](CommitFields& x) { x.owner++; }, [](CommitFields& x) { x.h[1] ^= 1; }, [](CommitFields& x) { x.C[100] ^= 1; },
+            [](CommitFields& x) { x.n_r++; }, [](CommitFields& x) { x.r_digest[2] ^= 1; }, [](CommitFields& x) { x.v_rec += 0.01; },
+            [](CommitFields& x) { x.mode++; }, [](CommitFields& x) { x.rel += 0.01; }, [](CommitFields& x) { x.complete = true; }};
+        const Bytes tb = commitmentMessage(t);
+        ASSERT(covers(t, commitmentMessage, tm) == 0 && getU32(tb, kCmtDomainOff) == 1 && getU32(tb, kCmtEpochOff) == 2 &&
+                   getU32(tb, kCmtGenOff) == 3,
+               "[CMT-FIELDS] commitment signs i, e, g, Owner, h, C_final, R_final, V_rec, Mode, Rel and RecStatus");
+    }
 
     TEST_SECTION("Calibration file round-trip and validation");
     {
@@ -118,6 +236,15 @@ int main() {
         ASSERT(refused("beta_rec", "0", false), "beta_rec = 0 is rejected");
         ASSERT(refused("call_ms.sign", "", true), "missing entry is rejected");
         ASSERT(refused("paillier_bits", "1024", false), "calibration for another key size is rejected");
+        ASSERT(refused("load_threads", "0", false), "load_threads = 0 is rejected");
+        ASSERT(refused("load_threads", "1.5", false), "fractional load_threads is rejected");
+        ASSERT(refused("load_threads", "", true), "calibration without load_threads is rejected");
+        {
+            const Calibration c2 = calibrate(kp, 2);
+            ASSERT(c2.load_threads == 2 && c2.model.valid(), "calibration under 2 concurrent threads is valid and records its load");
+            writeCalibration(c2, path + ".2");
+            ASSERT(readCalibration(path + ".2").load_threads == 2, "load_threads survives write/read");
+        }
         PartitionCosts again = calibrateCosts(kp, cal.model);
         ASSERT(again.beta_p == cal.costs.beta_p && again.beta_rec == cal.costs.beta_rec,
                "Phase III betas are a deterministic function of the cost model");
@@ -130,9 +257,9 @@ int main() {
         c.num_fog_nodes = 10;
         c.failures_per_epoch = 2;
         c.failure_fraction = 0.5;
-        Result r1 = run(c, ctx, 3);
+        Result r1 = run(c, mctx, 3);
         Result r2;
-        std::thread th([&]() { r2 = run(c, ctx, 3); });
+        std::thread th([&]() { r2 = run(c, mctx, 3); });
         th.join();
         bool same = r1.ep.size() == r2.ep.size();
         int differing = 0;
@@ -200,7 +327,11 @@ int main() {
         c.failure_fraction = 0.5;
         Result r = run(c, ctx);
         ASSERT_EQ(r.audit.nodes_failed, 4, "one crash per epoch");
-        ASSERT(r.audit.failovers >= 4, "every outage triggers a failover");
+        // Ownership changes only by failover (tex 1891-1901), so a later
+        // outage can hit a node that owns no domain any more: every outage
+        // of an owner must end in a failover.
+        ASSERT(r.audit.owner_crashes >= 3 && r.audit.failovers >= r.audit.owner_crashes,
+               "every owner outage triggers a failover (" << r.audit.failovers << " for " << r.audit.owner_crashes << ")");
         ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "E_sum = 0 after recovery");
         ASSERT_EQ(minOf(r, "v_rec"), 1.0, "all reports recovered (retransmission on)");
         ASSERT_EQ(meanOf(r, "recovery_deadline_miss"), 0.0, "no recovery deadline miss");
@@ -219,16 +350,16 @@ int main() {
                       r.audit.owner_crashes_guard_blocked + r.audit.owner_crashes_unassessed,
                   "every owner outage has an allowed outcome");
         ASSERT_EQ(r.audit.owner_crashes_unexplained, 0, "no owner outage left unexplained");
-        ASSERT(r.audit.owner_crashes_fenced >= 4, "owner outages end in a fenced failover");
+        ASSERT_EQ(r.audit.owner_crashes_fenced, r.audit.owner_crashes, "owner outages end in a fenced failover");
         ASSERT_EQ(r.audit.unauthorized_unexplained, 0, "rejected reports only at reassigned slots or crashed nodes");
     }
 
-    TEST_SECTION("Timing robustness: outage recovery holds for CPU 0.5x-1.3x the calibrated speed");
+    TEST_SECTION("Timing robustness: outage recovery holds for CPU 0.5x-1.3x the reference speed");
     {
         // A recovery that only works for one particular service time is a
         // race. Light load, so every scale must still recover every report.
         for (double scale : {0.5, 0.6, 0.8, 1.2, 1.3}) {
-            Calibration sc = cal;
+            Calibration sc = refcal;
             for (int i = 0; i < kOpCount; ++i) {
                 sc.model.call_ms[i] *= scale;
                 sc.model.byte_ms[i] *= scale;
@@ -259,23 +390,97 @@ int main() {
         // tracks every lost report individually, so the check does not depend
         // on overload elsewhere.
         int failovers = 0;
-        int64_t not_resent = 0, rejected = 0, unexplained = 0;
+        int64_t not_resent = 0, rejected = 0, unexplained = 0, duplicates = 0, sum_errors = 0;
+        // Two and three outages per epoch: the first loses in-flight reports
+        // without the fix, the second also exercises rejections at restarted
+        // or reassigned writers.
+        for (int fails : {2, 3})
         for (uint64_t seed = 1; seed <= 16; ++seed) {
             RunConfig c = small(3);
             c.num_sensors = 1000;
             c.num_fog_nodes = 10;
-            c.failures_per_epoch = 2;
+            c.failures_per_epoch = fails;
             c.failure_fraction = 0.5;
             Result r = run(c, ctx, seed);
             failovers += static_cast<int>(r.audit.failovers);
             not_resent += r.audit.lost_not_resent;
             rejected += r.audit.unauthorized_reports;
             unexplained += r.audit.unauthorized_unexplained;
+            duplicates += r.audit.duplicates_rejected;
+            sum_errors += r.audit.nonzero_sum_errors;
         }
         ASSERT(rejected > 0, "rejections at restarted or reassigned writers exercised (" << rejected << ")");
         ASSERT_EQ(unexplained, 0, "every rejected report is at a restarted node or a reassigned slot");
         ASSERT(failovers >= 60, "enough failovers exercised (" << failovers << ")");
         ASSERT_EQ(not_resent, 0, "every report lost at a crashed writer was resent (route-update race)");
+        // Resends after a crash can deliver a report that was already
+        // included; it must be rejected, not added a second time.
+        ASSERT(duplicates > 0, "[DUP] resent reports already included are rejected as duplicates (" << duplicates << ")");
+        ASSERT_EQ(sum_errors, 0, "E_sum = 0 with duplicates resent");
+    }
+
+    TEST_SECTION("Stale route at a live node: rejection explained by the slot reassignment");
+    {
+        // After a delegation or failover moves a slot, reports on the old
+        // route reach a live node that is no longer the slot's writer. It
+        // rejects them (AuthorizedWriter) and they are explained by the
+        // reassignment, not by a crash. Three outages per epoch at 25% over
+        // three epochs with seed 7 produce such rejections under the
+        // reference calibration.
+        RunConfig c;
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.num_epochs = 3;
+        c.failures_per_epoch = 3;
+        c.failure_fraction = 0.25;
+        Result r = run(c, ctx, 7);
+        ASSERT(r.audit.unauthorized_reassigned > 0,
+               "reports rejected at a live node whose slot was reassigned (" << r.audit.unauthorized_reassigned << ")");
+        ASSERT_EQ(r.audit.unauthorized_unexplained, 0,
+                  "every rejected report is at a restarted node or a reassigned slot (stale route at a live node)");
+        ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (stale route at a live node)");
+    }
+
+    TEST_SECTION("U_due after a crash covers slots delegated away on a stale route");
+    {
+        // A slot delegated away by an owner shortly before it crashes keeps
+        // its old route at the sensors until the DSP route update arrives, so
+        // its reports reach the dead owner. The failover does not transfer that
+        // slot, yet the reports are missing and due: U_due = E_due \ R (tex
+        // 1540-1548) must include them in the failover's retransmission batch
+        // (counted as lost_outside_moved). Three outages per epoch at 50% with
+        // seed 15 produce such reports under the reference calibration.
+        RunConfig c;
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.num_epochs = 3;
+        c.failures_per_epoch = 3;
+        c.failure_fraction = 0.5;
+        Result r = run(c, ctx, 15);
+        const int64_t outside = r.audit.lost_outside_moved, not_resent = r.audit.lost_not_resent,
+                      delegations = r.audit.delegations_active, failovers = r.audit.failovers;
+        ASSERT(delegations > 0 && failovers > 0, "delegations (" << delegations << ") and failovers (" << failovers << ") exercised");
+        ASSERT(outside > 0, "reports lost on a stale route at a crashed owner were resent via U_due (" << outside << ")");
+        ASSERT_EQ(not_resent, 0, "every report lost at a crashed writer was resent (stale delegated route)");
+    }
+
+    TEST_SECTION("Delegation credential refused after a failover: slots return to the current owner");
+    {
+        // A delegation credential issued under generation g reaches its
+        // recipient after the owner failed over (g + 1): the recipient refuses
+        // it (stale), and the KRM must return the slots to the new owner, with
+        // keys, route update and U_due resend. Three outages per epoch at 25%
+        // over four epochs with seed 38 hits this under the reference
+        // calibration.
+        RunConfig c;
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.num_epochs = 4;
+        c.failures_per_epoch = 3;
+        c.failure_fraction = 0.25;
+        Result r = run(c, ctx, 38);
+        ASSERT(r.audit.delegation_stale > 0, "stale delegation credential refused by its recipient (" << r.audit.delegation_stale << ")");
+        ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (refused delegation)");
     }
 
     TEST_SECTION("Delegation under burst and degraded nodes");
@@ -292,6 +497,41 @@ int main() {
         ASSERT(r.audit.delegations_active + r.audit.delegations_standby > 0, "degraded owners delegate");
         ASSERT_EQ(r.audit.unauthorized_unexplained, 0, "rejections only at reassigned slots (delegation)");
         ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "E_sum = 0 with delegated slots");
+        // B_del (DSP, credential, keys, route updates) is recovery traffic
+        // (tex 3744-3750); the recipient verifies the credential (tex 1776-1781).
+        const double b_del = sumOrZero(r, "b_del"), b_rec = sumOrZero(r, "b_rec");
+        std::cout << "  info: b_del " << b_del << " B, b_rec " << b_rec << " B, failovers " << r.audit.failovers
+                  << ", micro-recoveries " << r.audit.micro_recoveries << "\n";
+        ASSERT(b_del > 0 && b_rec == sumOrZero(r, "b_rec_other") + b_del,
+               "[B_DEL] delegation traffic is part of B_rec (b_rec " << b_rec << " = other + b_del " << b_del << ")");
+        ASSERT(r.audit.delegation_credentials_verified > 0 &&
+                   r.audit.delegation_credentials_verified <= r.audit.delegation_credentials_issued,
+               "[DEL-CRED] recipients verified the delegation credentials (" << r.audit.delegation_credentials_verified
+                                                                            << " of " << r.audit.delegation_credentials_issued << ")");
+    }
+
+    TEST_SECTION("Paper protocol checks inside the engine");
+    {
+        // Two outages per epoch: status reports, assessment scope, manifests,
+        // recovery credentials, FSM and cloud-verified commitments.
+        RunConfig c = small(4);
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.failures_per_epoch = 2;
+        c.failure_fraction = 0.5;
+        Result r = run(c, ctx, 3);
+        const RunAudit& a = r.audit;
+        ASSERT(a.status_accepted > 0 && a.status_rejected_replay == 0 && a.status_rejected_range == 0,
+               "[SR] KRM accepted signed status reports, none replayed or out of range (" << a.status_accepted << ")");
+        ASSERT(a.assess_skipped_stable > 0, "[ASSESS] stable owners are not assessed periodically (" << a.assess_skipped_stable << " skipped)");
+        ASSERT(a.assess_critical + a.assess_unavailable > 0, "[ASSESS] critical or unavailable owners are assessed");
+        ASSERT_EQ(a.manifests_range_checked, a.domain_epochs, "[RANGE] every manifest passed |E| d_max < n_P");
+        ASSERT(a.failovers > 0 && a.recovery_creds_verified > 0,
+               "[REC-CRED] replacements verified RC and FSM (" << a.recovery_creds_verified << " for " << a.failovers << " failovers)");
+        ASSERT_EQ(a.commitments_verified, a.domain_epochs, "[CMT] cloud verified one commitment per domain-epoch");
+        ASSERT_EQ(a.key_rotations_forced, 0, "[KEYUSE] no key reaches half the AEAD limit in a run");
+        ASSERT(a.failovers > 0 && a.generation_changes == a.failovers,
+               "[OWNER] ownership generation changes only by failover (" << a.generation_changes << " for " << a.failovers << ")");
     }
 
     TEST_SECTION("External baselines inside the common engine");
@@ -403,7 +643,7 @@ int main() {
         ASSERT_EQ(rc.audit.reports_expected, ra.audit.reports_expected, "seed changes phases, not counts");
     }
 
-    TEST_SECTION("Exp4 empirical oracle (tex 4229-4260)");
+    TEST_SECTION("Exp4 empirical oracle (tex 4262-4293)");
     {
         // Policy chose m* = 6 with Risk 0.5. Its own trajectory is not used:
         // every m is costed on the fixed-m records with the policy's Risk.

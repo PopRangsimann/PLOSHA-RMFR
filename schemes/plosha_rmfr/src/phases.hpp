@@ -6,6 +6,7 @@
 // checks each one against hand-computed values.
 
 #include <array>
+#include <vector>
 #include <cstdint>
 #include <limits>
 
@@ -48,6 +49,33 @@ Prediction predictNoRisk(const NodeState& hat, bool available, bool fresh,
                          const PhaseIIWeights& w);
 // tex 1029-1038
 NodeStatus classify(const Prediction& p, double tau_r);
+// Unavailable nodes go to failover and critical ones to recovery-mode
+// assessment; stable nodes are not assessed (tex 1029-1046).
+bool needsAssessment(NodeStatus s);
+// Commit_j (tex 4431-4433): finalized (state frozen) no later than the
+// deadline. Never frozen (t_freeze < 0) is not committed.
+bool committedBy(double t_freeze, double deadline);
+
+// Status report SR_i(t) = (i, e, q_i, t, W_i, Q_i) (tex 831-835), signed over
+// STAT || SR (tex 840-845). L_i(t) is not part of SR: the KRM monitors it
+// itself (tex 873-875).
+struct StatusReport {
+    uint32_t i = 0, e = 0;
+    uint64_t q = 0;
+    double t = 0.0;
+    double W = 0.0, Q = 0.0;
+};
+std::vector<uint8_t> statusMessage(const StatusReport& sr);  // "STAT" || SR
+// Valid_stat (tex 848-866) apart from Verify and Attest, which need keys:
+// current epoch, increasing sequence number, freshness and range.
+// Key rotation before counter exhaustion (tex 622-623): a key that has
+// encrypted `uses` messages is rotated at half the AEAD per-key limit and
+// refused at the limit.
+enum class KeyUse { Ok, Rotate, Refuse };
+KeyUse keyUsePolicy(uint64_t uses, uint64_t limit);
+enum class StatusCheck { Ok, WrongEpoch, Replayed, Stale, OutOfRange };
+StatusCheck validStatus(const StatusReport& sr, uint32_t e_cur, uint64_t q_last, double now,
+                        double fresh_window);
 
 // ---------------------------------------------------------------------------
 // Phase III (tex 1085-1183, 1466-1533)

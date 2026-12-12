@@ -24,6 +24,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
+#include <iomanip>
 #include <map>
 #include <random>
 #include <regex>
@@ -84,7 +86,10 @@ static std::string slurp(const std::string& path) {
 int main() {
     PaillierKeyPair kp(PAILLIER_KEY_BITS, 256, 16);
     Dataset ds(kDataset);
-    const Calibration cal = calibrate(kp);
+    // Fixed reference calibration (as in test_engine's scenario sections), so
+    // simulated timing and the outcome do not depend on the test machine.
+    const char* cal_env = std::getenv("PLOSHA_TEST_CALIBRATION");
+    const Calibration cal = readCalibration(cal_env ? cal_env : "reference_calibration.txt");
     SharedContext ctx{kp, ds, cal};
     std::mt19937_64 rng(20261211);
 
@@ -329,56 +334,72 @@ int main() {
     TEST_SECTION("Experiment configuration details");
     {
         CliOptions full;
-        // Exp4 conditions (tex 4217-4220): stable, burst, elevated risk, reduced capacity, overload+failure.
+        // Exp4 conditions (tex 4250-4253): stable, burst, elevated risk, reduced capacity, overload+failure.
         std::set<std::string> conds;
         for (auto& p : experimentPoints(4, full)) conds.insert(label(p, "condition"));
         ASSERT(conds == std::set<std::string>({"stable", "burst", "elevated_risk", "reduced_capacity", "overload_failure"}),
                "[EXP4-CONDS] Exp4 evaluates the five operating conditions of the tex");
-        // Exp4 records Cap, Risk, a, b, m* (tex 4224-4226) and selection latency.
+        // Exp4 records Cap, Risk, a, b, m* (tex 4257-4259) and selection latency.
         auto r4 = experimentResults(4)[0].metrics;
         bool rec4 = true;
         for (auto m : {"plan_cap", "plan_risk", "plan_a", "plan_b", "m_selected", "selection_latency_ms", "j_obs"})
             rec4 &= hasMetric(r4, m);
         ASSERT(rec4, "[EXP4-RECORD] Exp4 records Cap, Risk, a, b, m*, J_obs and selection latency");
-        // Exp2 measures (tex 4060-4065).
+        // Exp2 measures (tex 4093-4098).
         auto r2 = experimentResults(2)[0].metrics;
         bool rec2 = true;
         for (auto m : {"workload_imbalance", "scheduling_latency_ms", "queue_occupancy", "migrations", "deadline_miss_ratio"})
             rec2 &= hasMetric(r2, m);
         ASSERT(rec2, "[EXP2-METRICS] Exp2 records I_W, scheduling latency, queue occupancy, migrations, deadline-miss ratio");
-        // MISMATCH: baseline training cost and inference cost are measured
-        // but not written to any Exp2 result file (tex 4062-4065).
-        ASSERT(!hasMetric(r2, "training_cpu_ms") && !hasMetric(r2, "scheduler_cpu_ms"),
-               "[EXP2-TRAIN] MISMATCH: Exp2 results.csv has no training-cost or inference-cost column");
+        // Inference cost is scheduling overhead and baseline training cost is
+        // reported separately (tex 4095-4098).
+        ASSERT(hasMetric(r2, "training_cpu_ms") && hasMetric(r2, "scheduler_cpu_ms"),
+               "[EXP2-TRAIN] Exp2 results report inference CPU (scheduler_cpu_ms) and training CPU (training_cpu_ms)");
         RunConfig c22 = small(2);
         c22.scheduler = Scheduler::Ref22;
         Result r22 = run(c22, ctx);
-        double train = 0;
-        for (auto& e : r22.ep)
-            if (e.has("training_cpu_ms")) train += e.get("training_cpu_ms");
-        ASSERT(train > 0, "[EXP2-TRAIN] MISMATCH: Ref22 training CPU is measured inside the engine (" << train << " ms) but dropped");
-        // Exp3 records the latency breakdown (tex 4141-4144) and success separately (4152-4154).
+        RunConfig cpl = small(2);
+        Result rpl = run(cpl, ctx);
+        auto total = [](const Result& r, const char* k) {
+            double s = 0;
+            for (auto& e : r.ep)
+                if (e.has(k)) s += e.get(k);
+            return s;
+        };
+        auto present = [](const Result& r, const char* k) {
+            bool all = !r.ep.empty();
+            for (auto& e : r.ep) all &= e.has(k);
+            return all;
+        };
+        const double train = total(r22, "training_cpu_ms");
+        ASSERT(train > 0 && present(r22, "scheduler_cpu_ms") && total(r22, "scheduler_cpu_ms") > 0,
+               "[EXP2-TRAIN] Ref22 reports its training CPU (" << train << " ms) and inference CPU");
+        ASSERT(present(rpl, "training_cpu_ms") && total(rpl, "training_cpu_ms") == 0.0 && total(rpl, "scheduler_cpu_ms") > 0,
+               "[EXP2-TRAIN] PLOSHA has no training cost and reports its inference CPU");
+        ASSERT_EQ(r22.audit.sched_latency_below_cpu + rpl.audit.sched_latency_below_cpu, 0,
+                  "[EXP2-TRAIN] every decision's CPU time is charged to the simulated clock");
+        // Exp3 records the latency breakdown (tex 4174-4177) and success separately (4185-4187).
         auto r3 = experimentResults(3)[0].metrics;
         bool rec3 = true;
         for (auto m : {"detection_latency_ms", "ownership_latency_ms", "key_provisioning_latency_ms", "restore_latency_ms",
                        "reconstruction_latency_ms", "recovery_latency_ms", "recovery_deadline_miss", "n_rec", "n_rec_success"})
             rec3 &= hasMetric(r3, m);
         ASSERT(rec3, "[EXP3-METRICS] Exp3 records detection, ownership, key, restore, reconstruction, end-to-end latency, misses, N_rec and successes");
-        // Exp5 (tex 4303-4328).
+        // Exp5 (tex 4336-4361).
         auto r5 = experimentResults(5)[0].metrics;
         bool rec5 = true;
         for (auto m : {"b_data", "b_coord", "b_rec", "b_total", "storage_bytes", "registration_latency_ms", "krm_cpu_ms",
                        "bytes_per_included_report"})
             rec5 &= hasMetric(r5, m);
         ASSERT(rec5, "[EXP5-METRICS] Exp5 records B_data, B_coord, B_rec, B_total, storage, registration latency, KRM CPU, bytes per report");
-        // Exp6 (tex 4374-4435): complete, accepted/rejected partial per tau_app, uncommitted.
+        // Exp6 (tex 4407-4468): complete, accepted/rejected partial per tau_app, uncommitted.
         auto r6 = experimentResults(6)[0].metrics;
         bool rec6 = true;
         for (auto m : {"v_rec", "e_sum", "a_complete", "a_service_090", "a_service_095", "a_service_100", "frac_complete",
                        "frac_partial_accepted_090", "frac_partial_rejected_090", "frac_uncommitted"})
             rec6 &= hasMetric(r6, m);
         ASSERT(rec6, "[EXP6-METRICS] Exp6 records V_rec, E_sum, A_complete, A_service for tau_app 0.90/0.95/1.00 and outcome fractions");
-        // Exp1 (tex 3960-3975).
+        // Exp1 (tex 3993-4008).
         auto r1b = experimentResults(1)[1].metrics;
         bool rec1 = true;
         for (auto m : {"aggregation_latency_ms", "cpu_ms", "checkpoint_cpu_ms", "checkpoint_bytes", "g_reuse", "n_due", "n_cp", "n_rec"})
@@ -387,11 +408,11 @@ int main() {
         // Exp2 degradation and Exp6 disruption values that the tex does not fix.
         for (auto& p : experimentPoints(2, full))
             if (p.cfg.degrade_speed_multiplier != 0.25) rec2 = false;
-        ASSERT(rec2, "[EXP2-DEGRADE] Exp2 degraded nodes run at 0.25 x speed (value not stated in the tex)");
+        ASSERT(rec2, "[EXP2-DEGRADE] Exp2 degraded nodes run at 0.25 x speed (Table tab:experimental-parameters)");
         bool d6 = true;
         for (auto& p : experimentPoints(6, full)) d6 &= p.cfg.disruption_fraction == EXP6_DISRUPTION_PROB;
-        ASSERT(d6 && EXP6_DISRUPTION_PROB == 0.001, "[EXP6-DISRUPT] Exp6 disruption probability 0.001 per report (value not stated in the tex)");
-        // Exp3 Ref22 excluded from recovery comparisons (tex 4116-4117).
+        ASSERT(d6 && EXP6_DISRUPTION_PROB == 0.001, "[EXP6-DISRUPT] Exp6 disruption probability 0.001 per report (Table tab:experimental-parameters)");
+        // Exp3 Ref22 excluded from recovery comparisons (tex 4149-4150).
         bool no22 = true;
         for (int e : {3, 5, 6})
             for (auto& p : experimentPoints(e, full)) no22 &= p.cfg.scheduler != Scheduler::Ref22 && label(p, "variant").find("ref22") == std::string::npos;
@@ -468,6 +489,28 @@ int main() {
         // and the cited tex lines must contain the listed text, so a citation
         // that drifts after a tex edit fails this test.
         const std::map<std::string, std::string> kw = {
+        {"1765-1781", "DSP_i(t)=\\big("},
+        {"1891-1901", "(g_i,Owner_i)"},
+        {"1776-1781", "signed credential binding"},
+        {"3889-3921", "\\label{tab:experimental-parameters}"},
+        {"622-623", "Key rotation is enforced before counter exhaustion"},
+        {"831-835", "generates a runtime status report"},
+        {"831-845", "generates a runtime status report"},
+        {"840-845", "\\sigma_i^{\\mathrm{stat}}"},
+        {"848-866", "\\mathsf{RangeValid}(SR_i)"},
+        {"873-875", "independently monitors communication"},
+        {"1029-1046", "Status_i(t)="},
+        {"1540-1548", "\\mathcal U_{i,e}^{\\mathrm{due}}(t)"},
+        {"1765-1772", "DSP_i(t)=\\big("},
+        {"1903-1912", "FSM_i(t)=\\big("},
+        {"2081-2090", "T_i(t)=\\big("},
+        {"2097-2099", "The cloud accepts"},
+        {"2625-2634", "|\\mathcal E_{i,e}|d_{\\max}<n_P"},
+        {"2802-2812", "\\mathsf{Valid}_{\\mathrm{rec}}(\\chi)"},
+        {"3744-3750", "B_{\\mathrm{del}}"},
+        {"4362-4365", "checkpointing trade-off"},
+        {"4380-4383", "Durable storage and registration overhead"},
+        {"4431-4433", "authenticated finalization before"},
         {"686-696", "d_{\\max}"},
         {"755-779", "RCState_{i,e}"},
         {"828-1073", "Authenticated Runtime State Collection"},
@@ -513,27 +556,27 @@ int main() {
         {"3870-3880", "Workloads."},
         {"3871-3872", "1,000 sensors"},
         {"3885", "m^*\\in[1,16]"},
-        {"3889-3893", "development traces"},
-        {"3895-3911", "Statistical Analysis."},
-        {"3896", "30 independent runs"},
-        {"3930-3949", "Flat-Epoch"},
-        {"3960-3975", "end-to-end aggregation latency"},
-        {"4009-4024", "ref22,ref37,ref38"},
-        {"4026-4032", "affecting 20\\% of nodes"},
-        {"4060-4065", "scheduling latency"},
-        {"4062-4065", "baseline training costs"},
-        {"4099-4108", "internal variants"},
-        {"4099-4116", "ref24,ref37,ref38"},
-        {"4116-4117", "excluded from native recovery"},
-        {"4141-4144", "failure-detection latency"},
-        {"4217-4220", "elevated failure risk"},
-        {"4217-4221", "elevated failure risk"},
-        {"4224-4226", "the selected $m^*$"},
-        {"4229-4260", "J_i^{\\mathrm{obs}}(m)"},
-        {"4237-4264", "empirical oracle"},
-        {"4303-4328", "B_{\\mathrm{total}}"},
-        {"4370-4372", "communication disruptions"},
-        {"4374-4435", "post-recovery completeness"}
+        {"3922-3926", "development traces"},
+        {"3928-3944", "Statistical Analysis."},
+        {"3929", "30 independent runs"},
+        {"3963-3982", "Flat-Epoch"},
+        {"3993-4008", "end-to-end aggregation latency"},
+        {"4042-4057", "ref22,ref37,ref38"},
+        {"4059-4065", "affecting 20\\% of nodes"},
+        {"4093-4098", "scheduling latency"},
+        {"4095-4098", "baseline training costs"},
+        {"4132-4141", "internal variants"},
+        {"4132-4149", "ref24,ref37,ref38"},
+        {"4149-4150", "excluded from native recovery"},
+        {"4174-4177", "failure-detection latency"},
+        {"4250-4253", "elevated failure risk"},
+        {"4250-4254", "elevated failure risk"},
+        {"4257-4259", "the selected $m^*$"},
+        {"4262-4293", "J_i^{\\mathrm{obs}}(m)"},
+        {"4270-4297", "empirical oracle"},
+        {"4336-4361", "B_{\\mathrm{total}}"},
+        {"4403-4405", "communication disruptions"},
+        {"4407-4468", "post-recovery completeness"}
         };
         const std::string tex = slurp("../../../../References/PLOSHA-RMFR.tex");
         std::vector<std::string> tl;
@@ -574,12 +617,96 @@ int main() {
         // that no longer holds its text.
         const auto d1 = scan("planted", std::string("// independent runs (te") + "x 3881)", true);
         ASSERT(d1[1] == 1, "[TOOL-CITE] planted citation to an unlisted tex line is caught");
-        const auto d2 = scan("planted", std::string("// Exp1 (te") + "x 3930-3949) and stats (te" + "x 3895-3911)", true);
+        const auto d2 = scan("planted", std::string("// Exp1 (te") + "x 3963-3982) and stats (te" + "x 3928-3944)", true);
         ASSERT(d2[0] == 2 && d2[1] == 0 && d2[2] == 0, "[TOOL-CITE] planted correct citations pass");
-        for (int l = 3930; l <= 3949; ++l)  // move the cited text away from the cited lines
+        for (int l = 3963; l <= 3982; ++l)  // move the cited text away from the cited lines
             if (tl[l - 1].find("Flat-Epoch") != std::string::npos) tl[l - 1] = "% planted";
-        const auto d3 = scan("planted", std::string("// Exp1 (te") + "x 3930-3949)", true);
+        const auto d3 = scan("planted", std::string("// Exp1 (te") + "x 3963-3982)", true);
         ASSERT(d3[0] == 1 && d3[2] == 1, "[TOOL-CITE] citation whose tex text moved away is caught");
+    }
+
+    TEST_SECTION("Table tab:experimental-parameters equals the code (tex 3889-3921)");
+    {
+        const std::string tex = slurp("../../../../References/PLOSHA-RMFR.tex");
+        const size_t a = tex.find("\\label{tab:experimental-parameters}");
+        const size_t b = a == std::string::npos ? a : tex.find("\\end{tabular}", a);
+        ASSERT(a != std::string::npos && b != std::string::npos, "[PAR-TABLE] tex has Table tab:experimental-parameters");
+        const std::string tab = (a == std::string::npos || b == std::string::npos) ? "" : tex.substr(a, b - a);
+        auto g = [](double v) { std::ostringstream o; o << v; return o.str(); };
+        auto third = [&g](double v) { return std::fabs(v - 1.0 / 3) < 1e-12 ? std::string("1/3") : g(v); };
+        auto vec = [&g](const std::array<double, 6>& v) {
+            std::string s = "(";
+            for (size_t i = 0; i < v.size(); ++i) {
+                std::ostringstream o;
+                o << std::fixed << std::setprecision(2) << v[i];
+                s += (i ? "," : "") + o.str();
+            }
+            return s + ")";
+        };
+        const auto w2 = phase2Weights();
+        const auto wr = rmfrWeights();
+        const auto t0 = initialThresholds();
+        const auto af = afltoParams();
+        CliOptions full;
+        const auto p2 = experimentPoints(2, full);
+        const auto p6 = experimentPoints(6, full);
+        bool same_mu = true;
+        for (double m : af.mu) same_mu &= m == af.mu[0];
+        std::vector<std::string> want = {
+            "\\Delta=" + g(EPOCH_S) + "$\\,s",
+            g(REPORTS_PER_SENSOR) + " reports per sensor per epoch",
+            g(SENSORS_PER_NODE) + " sensors per node",
+            "capability ratio " + g(HETEROGENEITY_RATIO) + ":1",
+            "host core $/" + g(1.0 / FOG_SPEED_SCALE) + "$",
+            "m^*\\in[1," + g(M_MAX) + "]$ ($[1," + g(M_MAX_SENSITIVITY) + "]$ in Exp.~4); fixed $m=" + g(FIXED_M) + "$",
+            "sensor--fog " + g(NET_SENSOR_FOG_S * 1000) + "\\,ms, fog--cloud " + g(NET_FOG_CLOUD_S * 1000) +
+                "\\,ms, KRM " + g(NET_KRM_S * 1000) + "\\,ms; " + g(LINK_BYTES_PER_S * 8 / 1e6) + "\\,Mbit/s uplink",
+            "heartbeat " + g(HEARTBEAT_INTERVAL_S) + "\\,s, $T_{hb}=" + g(T_HB_S) + "$\\,s; telemetry " +
+                g(TELEMETRY_INTERVAL_S) + "\\,s (fresh " + g(TELEMETRY_FRESH_S) + "\\,s); $T_{cp}=" + g(T_CP_S) + "$\\,s",
+            "$T_{rec}=" + g(T_REC_S) + "$\\,s; $T_{cool}=" + g(T_COOL_S) + "$\\,s; assessment every " + g(ASSESS_INTERVAL_S) + "\\,s",
+            "$B_{\\max}=" + g(B_MAX) + "$, $B_{\\mathrm{fail}}=" + g(B_FAIL) + "$; $c_{\\min}=" + g(C_MIN) + "$, $c_0=" + g(C0) +
+                "$; queue " + g(QUEUE_CAPACITY) + "; $L_{\\max}=" + g(L_MAX_S) + "$\\,s",
+            "$\\alpha=" + g(w2.alpha) + "$; $\\omega_W=\\omega_Q=\\omega_L=" + third(w2.omega_w) + "$; $\\eta_1=" + g(w2.eta1) +
+                "$, $\\eta_2=" + g(w2.eta2) + "$",
+            "$\\rho=(" + g(wr.rho1) + "," + g(wr.rho2) + "," + g(wr.rho3) + ")$; $\\alpha_{c,r,k}=" + third(wr.alpha_c) +
+                "$; $\\beta_r=" + g(wr.beta_r) + "$; $\\lambda_s=\\lambda_v=" + g(wr.lambda_s) + "$",
+            "$\\boldsymbol\\tau(0)=(" + g(t0.tau_v) + "," + g(t0.tau_r) + "," + g(t0.tau_1) + "," + g(t0.tau_2) + "," +
+                g(t0.tau_3) + "," + g(t0.tau_f) + ")$; bounds $" + vec(af.lower) + "$--$" + vec(af.upper) + "$",
+            "$\\omega=(" + g(af.omega1) + "," + g(af.omega2) + ")$, $\\gamma=" + g(af.gamma) + "$, $\\alpha_h=" + g(af.alpha_h) +
+                "$, $\\kappa_{1,2,3}=" + third(af.kappa1) + "$",
+            "targets $(" + g(af.s_target) + "," + g(af.ru_target) + "," + g(af.rel_target) + ")$; $\\epsilon=" + g(af.epsilon) +
+                "$, $\\delta_\\tau=" + g(af.delta_tau) + "$, $\\mu=" + g(af.mu[0]) + "$",
+            "Paillier " + g(PAILLIER_KEY_BITS) + "-bit, BPV pool " + g(BPV_POOL_SIZE) + ", subset " + g(BPV_SUBSET_K) +
+                "; $d_{\\max}=" + g(D_MAX) + "$",
+            "AES-GCM rekey at $2^{" + g(std::log2(static_cast<double>(AEAD_KEY_USE_LIMIT / 2))) + "}$ messages per key",
+            "burst $" + g(p2[0].cfg.burst_multiplier) + "\\times$ from epoch " + g(p2[0].cfg.burst_from_epoch) + "; " +
+                g(p2[0].cfg.degrade_node_fraction * 100) + "\\% of nodes at $" + g(p2[0].cfg.degrade_speed_multiplier) +
+                "\\times$ speed from epoch " + g(p2[0].cfg.degrade_from_epoch),
+            "link disruption probability $10^{" + g(std::log10(p6[0].cfg.disruption_fraction)) + "}$ per report",
+            g(NUM_EPOCHS) + " epochs per run; " + g(NUM_RUNS) + " independent runs",
+        };
+        int missing = 0;
+        for (const auto& w : want)
+            if (tab.find(w) == std::string::npos) {
+                ++missing;
+                std::cerr << "  table lacks: " << w << "\n";
+            }
+        ASSERT(same_mu, "[PAR-TABLE] one AFLTO rate mu for all thresholds (the table lists one value)");
+        ASSERT(missing == 0 && want.size() == 20,
+               "[PAR-TABLE] every Table tab:experimental-parameters entry equals the code constant (" << want.size() << " rows)");
+        // Exp4 conditions as in the table.
+        const auto p4 = experimentPoints(4, full);
+        bool c4 = !p4.empty();
+        for (const auto& p : p4) {
+            const std::string cond = label(p, "condition");
+            const auto& c = p.cfg;
+            if (cond == "elevated_risk") c4 &= c.initial_reliability == 0.5 && c.failures_per_epoch == 1 && c.speed_multiplier == 1.0;
+            if (cond == "reduced_capacity") c4 &= c.speed_multiplier == 0.5 && c.failures_per_epoch == 0;
+            if (cond == "burst") c4 &= c.burst_multiplier == 1.5 && c.failures_per_epoch == 0;
+            if (cond == "overload_failure") c4 &= c.burst_multiplier == 1.5 && c.speed_multiplier == 0.5 && c.failures_per_epoch == 1;
+        }
+        ASSERT(c4 && tab.find("elevated risk $Rel(0)=0.5$ + 1 failure; capacity $0.5\\times$; burst $1.5\\times$; overload = burst + capacity + 1 failure") != std::string::npos,
+               "[PAR-TABLE] Exp4 conditions in the table match the Exp4 configuration");
     }
 
     TEST_RESULT();

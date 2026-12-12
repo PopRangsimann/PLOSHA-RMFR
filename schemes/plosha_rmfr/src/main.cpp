@@ -7,6 +7,8 @@
 
 #include <exception>
 #include <iostream>
+#include <thread>
+#include <algorithm>
 #include <string>
 
 using namespace plosha;
@@ -67,16 +69,23 @@ int main(int argc, char* argv[]) {
         std::cout << "[PLOSHA] generating " << PAILLIER_KEY_BITS << "-bit Paillier key and BPV pool ("
                   << BPV_POOL_SIZE << ", k=" << BPV_SUBSET_K << ")\n";
         PaillierKeyPair kp(PAILLIER_KEY_BITS, BPV_POOL_SIZE, BPV_SUBSET_K);
+        // Calibrate at the concurrency the experiments use (--threads).
+        const int load_threads = o.threads > 0 ? o.threads : std::max(1u, std::thread::hardware_concurrency());
         if (!calibrate_out.empty()) {
-            const Calibration cal = calibrate(kp);
+            std::cout << "[PLOSHA] calibrating with " << load_threads << " concurrent thread(s)\n";
+            const Calibration cal = calibrate(kp, load_threads);
             writeCalibration(cal, calibrate_out);
             std::cout << "[PLOSHA] calibration written to " << calibrate_out << "\n";
             return 0;
         }
         Dataset ds(o.dataset_path);
-        Calibration cal = o.calibration_path.empty() ? calibrate(kp) : readCalibration(o.calibration_path);
+        Calibration cal = o.calibration_path.empty() ? calibrate(kp, load_threads) : readCalibration(o.calibration_path);
         if (o.calibration_path.empty())
             std::cout << "[PLOSHA] no --calibration given: measured one at startup\n";
+        if (cal.load_threads != load_threads)
+            std::cerr << "[PLOSHA] warning: calibration was taken with " << cal.load_threads
+                      << " concurrent thread(s), this run uses --threads " << load_threads
+                      << "; fine if other processes make up the difference, otherwise the cost-model check may fail\n";
         const PartitionCosts& costs = cal.costs;
         std::cout << "[PLOSHA] calibration beta_p=" << costs.beta_p << " beta_c=" << costs.beta_c
                   << " beta_s=" << costs.beta_s << " beta_rec=" << costs.beta_rec << " ms\n";

@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -36,7 +37,7 @@ struct Variant {
     Recovery recovery = Recovery::Rmfr;
 };
 
-// Exp1 (tex 3930-3949).
+// Exp1 (tex 3963-3982).
 const std::vector<Variant> kExp1Variants = {
     {"flat_epoch", SlotPolicy::Fixed, 1, false},
     {"fixed_slot", SlotPolicy::Fixed, FIXED_M, false},
@@ -44,12 +45,12 @@ const std::vector<Variant> kExp1Variants = {
     {"fixed_dmc", SlotPolicy::Fixed, FIXED_M, true},
     {"full_plosha", SlotPolicy::Adaptive, FIXED_M, true},
 };
-// Exp3/5/6 internal variants (tex 4099-4108, 4296, 4367).
+// Exp3/5/6 internal variants (tex 4132-4141, 4329, 4400).
 const std::vector<Variant> kRmfrVariants = {
     {"rmfr_nodmc", SlotPolicy::Adaptive, FIXED_M, false},
     {"fixed_dmc", SlotPolicy::Fixed, FIXED_M, true},
     {"full_rmfr", SlotPolicy::Adaptive, FIXED_M, true},
-    // External baselines with their native recovery (tex 4099-4116, 4295, 4365).
+    // External baselines with their native recovery (tex 4132-4149, 4328, 4398).
     {"ref24_ppda", SlotPolicy::Fixed, 1, false, Recovery::Ref24},
     {"ref37_ftws", SlotPolicy::Fixed, 1, false, Recovery::Ref37},
     {"ref38_ftsec", SlotPolicy::Fixed, REF38_SYNC_SLOTS, true, Recovery::Ref38},
@@ -139,7 +140,7 @@ std::vector<SweepPoint> experimentPoints(int e, const CliOptions& o) {
         break;
     case 2: {
         // 5-100 nodes, 100 sensors/node, 5:1, burst x1.5 from epoch 12,
-        // 20% of nodes degraded from epoch 21 (tex 4026-4032).
+        // 20% of nodes degraded from epoch 21 (tex 4059-4065).
         const std::vector<int> fog = sm ? std::vector<int>{5, 10} : std::vector<int>{5, 10, 25, 50, 75, 100};
         const std::vector<std::pair<std::string, Scheduler>> sch = {
             {"plosha", Scheduler::Plosha}, {"reactive", Scheduler::Reactive}, {"norisk", Scheduler::NoRisk},
@@ -192,7 +193,7 @@ std::vector<SweepPoint> experimentPoints(int e, const CliOptions& o) {
             }
         break;
     case 4: {
-        // Operating conditions (tex 4217-4221), 1000 sensors / 10 nodes.
+        // Operating conditions (tex 4250-4254), 1000 sensors / 10 nodes.
         struct Cond {
             const char* name;
             double burst, speed, rel;
@@ -292,8 +293,9 @@ std::vector<ResultSpec> experimentResults(int e) {
                   "n_due", "n_cp", "n_rec", "n_rec_success", "v_rec", "m_selected", "e_sum"}}};
     case 2:
         return {{"results.csv", "",
-                 {"workload_imbalance", "scheduling_latency_ms", "queue_occupancy", "migrations",
-                  "deadline_miss_ratio", "delegations_active", "delegations_standby", "failovers", "e_sum"}}};
+                 {"workload_imbalance", "scheduling_latency_ms", "scheduler_cpu_ms", "training_cpu_ms",
+                  "queue_occupancy", "migrations", "deadline_miss_ratio", "delegations_active",
+                  "delegations_standby", "failovers", "e_sum"}}};
     case 3:
         return {{"results_failure_rate.csv", "A",
                  {"detection_latency_ms", "ownership_latency_ms", "key_provisioning_latency_ms",
@@ -367,13 +369,39 @@ void checkAudit(const RunAudit& a, const RunConfig& c, const std::string& where)
     if (a.owner_crashes_unexplained != 0)
         fail(std::to_string(a.owner_crashes_unexplained) +
              " owner outages assessed but neither failed over nor blocked by a guard or missing candidate");
+    // Status reports (tex 848-866): honest nodes never replay or send
+    // out-of-range values, and the KRM must accept their reports.
+    if (c.num_epochs > 0 && a.status_accepted == 0) fail("no status report accepted");
+    if (a.status_rejected_replay != 0) fail("honest status reports rejected as replays");
+    if (a.status_rejected_range != 0) fail("honest status reports rejected as out of range");
+    // Every manifest passes |E| d_max < n_P and every finalized domain-epoch
+    // is a commitment the cloud verified (tex 2625-2634, 2097-2099).
+    if (a.manifests_range_checked != a.domain_epochs)
+        fail("range check ran for " + std::to_string(a.manifests_range_checked) + " of " +
+             std::to_string(a.domain_epochs) + " manifests");
+    if (a.commitments_verified != a.domain_epochs)
+        fail("cloud verified " + std::to_string(a.commitments_verified) + " of " +
+             std::to_string(a.domain_epochs) + " commitments");
+    // Delegation and recovery credentials are checked by their recipients.
+    if (a.delegation_credentials_verified + a.delegation_stale + a.delegation_expired >
+        a.delegation_credentials_issued)
+        fail("more delegation credentials checked than issued");
+    if (a.delegations_active > 0 && a.delegation_credentials_issued == 0)
+        fail("active delegation without a credential");
+    if (a.generation_changes != a.failovers)
+        fail("ownership generation changed " + std::to_string(a.generation_changes) + " times for " +
+             std::to_string(a.failovers) + " failovers");
+    if (a.sched_latency_below_cpu != 0)
+        fail(std::to_string(a.sched_latency_below_cpu) + " scheduling decisions finished before their own CPU time");
+    if (a.failovers > 0 && a.recovery_creds_verified == 0) fail("failovers without a verified recovery credential");
     // The cost model drives the simulated clock; it must account for the CPU
     // the run actually spent (a stale or foreign calibration file fails here).
     if (a.measured_cpu_ms > 50.0) {
         const double ratio = a.modeled_cpu_ms / a.measured_cpu_ms;
         if (ratio < kModelRatioMin || ratio > kModelRatioMax)
             fail("cost model accounts for " + std::to_string(ratio) +
-                 " of measured CPU (calibration file does not match this machine?)");
+                 " of measured CPU (calibration file does not match this machine or this load?"
+                 " Calibrate with --calibrate at the same --threads and run one plosha_rmfr process at a time)");
     }
 }
 
@@ -423,7 +451,13 @@ const char* kAuditCols[] = {"reports_expected", "reports_admitted", "duplicates_
                             "unauthorized_unexplained", "lost_not_resent", "replica_reincluded", "backup_failovers", "owner_crashes", "owner_crashes_fenced",
                             "owner_crashes_undetected", "owner_crashes_no_candidate",
                             "owner_crashes_guard_blocked", "owner_crashes_unassessed",
-                            "owner_crashes_unexplained", "modeled_cpu_us", "measured_cpu_us"};
+                            "owner_crashes_unexplained", "status_accepted", "status_rejected_epoch",
+                            "status_rejected_replay", "status_rejected_stale", "status_rejected_range",
+                            "manifests_range_checked", "key_rotations_forced", "assess_skipped_stable",
+                            "assess_critical", "assess_unavailable", "delegation_credentials_issued",
+                            "delegation_credentials_verified", "delegation_stale", "delegation_expired",
+                            "recovery_creds_verified", "recovery_cred_stale", "recovery_cred_expired",
+                            "commitments_verified", "lost_outside_moved", "sched_latency_below_cpu", "generation_changes", "unauthorized_reassigned", "modeled_cpu_us", "measured_cpu_us"};
 std::vector<int64_t> auditValues(const RunAudit& a) {
     return {a.reports_expected, a.reports_admitted, a.duplicates_rejected, a.auth_failures,
             a.stale_checkpoints_rejected, a.checkpoints_registered, a.failovers, a.micro_recoveries,
@@ -433,7 +467,12 @@ std::vector<int64_t> auditValues(const RunAudit& a) {
             a.range_rejections, a.no_candidate, a.gen_violations, a.sum_checks_complete,
             a.unauthorized_unexplained, a.lost_not_resent, a.replica_reincluded, a.backup_failovers, a.owner_crashes, a.owner_crashes_fenced, a.owner_crashes_undetected,
             a.owner_crashes_no_candidate, a.owner_crashes_guard_blocked, a.owner_crashes_unassessed,
-            a.owner_crashes_unexplained, static_cast<int64_t>(std::llround(a.modeled_cpu_ms * 1000.0)),
+            a.owner_crashes_unexplained, a.status_accepted, a.status_rejected_epoch, a.status_rejected_replay,
+            a.status_rejected_stale, a.status_rejected_range, a.manifests_range_checked, a.key_rotations_forced,
+            a.assess_skipped_stable, a.assess_critical, a.assess_unavailable, a.delegation_credentials_issued,
+            a.delegation_credentials_verified, a.delegation_stale, a.delegation_expired, a.recovery_creds_verified,
+            a.recovery_cred_stale, a.recovery_cred_expired, a.commitments_verified, a.lost_outside_moved, a.sched_latency_below_cpu, a.generation_changes, a.unauthorized_reassigned,
+            static_cast<int64_t>(std::llround(a.modeled_cpu_ms * 1000.0)),
             static_cast<int64_t>(std::llround(a.measured_cpu_ms * 1000.0))};
 }
 
@@ -454,7 +493,7 @@ std::string hex(const Bytes& b) {
     return s;
 }
 
-// Exp4: empirical oracle and optimality gap (tex 4237-4264). For every
+// Exp4: empirical oracle and optimality gap (tex 4270-4297). For every
 // matched instance (run r, epoch, domain i) the oracle is the fixed m in
 // [1, m_max] with the lowest measured J_obs; G_opt compares the policy's
 // measured J_obs on the same instance.
@@ -462,7 +501,7 @@ using InstanceMap = std::map<std::tuple<int, int, int>, InstanceRecord>;  // (ru
 }  // namespace
 
 double empiricalGap(const InstanceRecord& policy, const std::vector<InstanceRecord>& fixed, int* oracle_m) {
-    // tex 4229-4260: J_i^obs(m) = C^cp_i(m) + Risk_i(t) C^rec_i(m) for one
+    // tex 4262-4293: J_i^obs(m) = C^cp_i(m) + Risk_i(t) C^rec_i(m) for one
     // instance i, so every m is costed with the same Risk_i(t) (the policy's
     // prediction) and with C^cp, C^rec measured for that m on the matched
     // trace. J_i^obs(m*) is the m = m* member of that set, so G_opt >= 0.
@@ -599,7 +638,9 @@ void runExperiment(int e, const CliOptions& o, const SharedContext& ctx) {
             };
             for (auto& l : label_names) audit_f << lv(l) << ",";
             audit_f << r;
-            for (int64_t v : auditValues(outs[r].audit)) audit_f << "," << v;
+            const auto av = auditValues(outs[r].audit);
+            if (av.size() != std::size(kAuditCols)) throw std::logic_error("audit columns and values differ in count");
+            for (int64_t v : av) audit_f << "," << v;
             audit_f << "\n";
             for (size_t ep = 0; ep < outs[r].epochs.size(); ++ep) {
                 cols[i].recordEpoch(outs[r].epochs[ep]);
@@ -650,6 +691,7 @@ void runExperiment(int e, const CliOptions& o, const SharedContext& ctx) {
     kv.emplace_back("calibrated_costs", costText(ctx.cal.costs));
     kv.emplace_back("calibration_created_utc", ctx.cal.created_utc);
     kv.emplace_back("calibration_host", ctx.cal.host);
+    kv.emplace_back("calibration_load_threads", std::to_string(ctx.cal.load_threads));
     kv.emplace_back("calibration_source", o.calibration_path.empty() ? "measured at startup" : o.calibration_path);
     {
         std::ostringstream s;

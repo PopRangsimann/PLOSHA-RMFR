@@ -36,17 +36,27 @@ const char* opName(int op) {
     static const char* names[kOpCount] = {"paillier_enc", "paillier_mul", "paillier_dec",
                                           "aead_enc",     "aead_dec",     "hmac",
                                           "sha256",       "sign",         "verify",
-                                          "keygen",       "random"};
+                                          "keygen",       "random",       "flop"};
     if (op < 0 || op >= kOpCount) throw std::out_of_range("op");
     return names[op];
 }
+void countFlops(uint64_t n) { g_ops.calls[kOpFlop] += n; }
 OpCounts OpCounts::operator-(const OpCounts& o) const {
     OpCounts d;
     for (int i = 0; i < kOpCount; ++i) {
+        if (o.calls[i] > calls[i] || o.bytes[i] > bytes[i])
+            throw std::logic_error("operation count difference would be negative");
         d.calls[i] = calls[i] - o.calls[i];
         d.bytes[i] = bytes[i] - o.bytes[i];
     }
     return d;
+}
+OpCounts& OpCounts::operator+=(const OpCounts& o) {
+    for (int i = 0; i < kOpCount; ++i) {
+        calls[i] += o.calls[i];
+        bytes[i] += o.bytes[i];
+    }
+    return *this;
 }
 uint64_t OpCounts::totalCalls() const {
     uint64_t s = 0;
@@ -402,6 +412,18 @@ void putU8(Bytes& b, uint8_t v) { b.push_back(v); }
 void putU32(Bytes& b, uint32_t v) {
     for (int i = 0; i < 4; ++i) b.push_back(static_cast<uint8_t>(v >> (8 * i)));
 }
+uint32_t getU32(const Bytes& b, size_t off) {
+    if (off + 4 > b.size()) throw std::out_of_range("getU32 past end");
+    uint32_t v = 0;
+    for (int i = 0; i < 4; ++i) v |= static_cast<uint32_t>(b[off + i]) << (8 * i);
+    return v;
+}
+uint64_t getU64(const Bytes& b, size_t off) {
+    if (off + 8 > b.size()) throw std::out_of_range("getU64 past end");
+    uint64_t v = 0;
+    for (int i = 0; i < 8; ++i) v |= static_cast<uint64_t>(b[off + i]) << (8 * i);
+    return v;
+}
 void putU64(Bytes& b, uint64_t v) {
     for (int i = 0; i < 8; ++i) b.push_back(static_cast<uint8_t>(v >> (8 * i)));
 }
@@ -486,8 +508,38 @@ CostModel measureCostModel(const PaillierKeyPair& kp) {
         m.byte_ms[kOpVerify] = std::max(0.0, (tl - ts) / static_cast<double>(kLarge - kSmall));
         m.call_ms[kOpVerify] = std::max(ts - m.byte_ms[kOpVerify] * kSmall, 1e-6);
     }
+    {
+        // Multiply-adds in the shape of a dense-layer forward pass.
+        constexpr int kIn = 128, kOut = 64;
+        std::vector<double> w(kIn * kOut, 0.01), x(kIn, 1.0), y(kOut, 0.0);
+        volatile double sink = 0;
+        const double t = timeOp(100, [&] {
+            for (int o = 0; o < kOut; ++o) {
+                double s = 0;
+                for (int i = 0; i < kIn; ++i) s += w[o * kIn + i] * x[i];
+                y[o] = s;
+            }
+            sink = sink + y[0];
+        });
+        m.call_ms[kOpFlop] = std::max(t / (kIn * kOut), 1e-9);
+        m.byte_ms[kOpFlop] = 0.0;
+    }
     if (!m.valid()) throw std::runtime_error("cost model calibration produced invalid costs");
     return m;
 }
 
+}  // namespace plosha
+
+namespace plosha {
+bool PaillierPublic::sumFits(uint64_t reports, uint64_t d_max) const {
+    BnPtr a = bnNew(), b = bnNew();
+    BN_CTX* ctx = BN_CTX_new();
+    if (!ctx || !BN_set_word(a.get(), reports) || !BN_set_word(b.get(), d_max) ||
+        !BN_mul(a.get(), a.get(), b.get(), ctx)) {
+        BN_CTX_free(ctx);
+        throw std::runtime_error("sum bound computation failed");
+    }
+    BN_CTX_free(ctx);
+    return BN_cmp(a.get(), n_.get()) < 0;
+}
 }  // namespace plosha

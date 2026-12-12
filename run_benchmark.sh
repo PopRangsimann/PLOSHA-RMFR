@@ -17,6 +17,8 @@ cd "$ROOT_DIR/schemes/plosha_rmfr/src"
 make clean && make
 # Calibration is fixed before evaluation (tex 3874-3878) and is per platform:
 # the runs hard-check that the cost model matches the CPU they spend.
+# Calibrate and run with the same --threads (default: all logical cores),
+# one plosha_rmfr process at a time.
 ./plosha_rmfr --calibrate "$SGX_OUTPUT/calibration_native.txt"
 ./plosha_rmfr --experiment all --epochs 30 --dataset "$DATASET_PATH" \
               --calibration "$SGX_OUTPUT/calibration_native.txt" \

@@ -36,14 +36,19 @@ double threadCpuMs();
 // calibration file, not on scheduling noise of the host.
 enum Op : int {
     kOpPaillierEnc = 0, kOpPaillierMul, kOpPaillierDec, kOpAeadEnc, kOpAeadDec,
-    kOpHmac, kOpSha256, kOpSign, kOpVerify, kOpKeyGen, kOpRandom, kOpCount
+    kOpHmac, kOpSha256, kOpSign, kOpVerify, kOpKeyGen, kOpRandom,
+    kOpFlop,  // one double multiply-add (scheduler prediction and model inference/training)
+    kOpCount
 };
 const char* opName(int op);
+// Counts n floating-point multiply-adds on the calling thread.
+void countFlops(uint64_t n);
 
 struct OpCounts {
     uint64_t calls[kOpCount] = {};
     uint64_t bytes[kOpCount] = {};
-    OpCounts operator-(const OpCounts& o) const;
+    OpCounts operator-(const OpCounts& o) const;  // throws if o exceeds *this in any counter
+    OpCounts& operator+=(const OpCounts& o);
     uint64_t totalCalls() const;
 };
 // Counters of the calling thread (monotone).
@@ -86,6 +91,8 @@ public:
     const BIGNUM* poolEntryMont(size_t i) const { return pool_[i].get(); }
     BN_MONT_CTX* mont() const { return mont_; }
     size_t ciphertextBytes() const { return (BN_num_bits(n2_.get()) + 7) / 8; }
+    // |E| d_max < n_P (tex 686-696, 2625-2634): the epoch sum cannot wrap modulo n.
+    bool sumFits(uint64_t reports, uint64_t d_max) const;
 
 private:
     friend class PaillierKeyPair;
@@ -183,6 +190,8 @@ Bytes attestationKeyDER();
 void putU8(Bytes& b, uint8_t v);
 void putU32(Bytes& b, uint32_t v);
 void putU64(Bytes& b, uint64_t v);
+uint32_t getU32(const Bytes& b, size_t off);  // throws if out of range
+uint64_t getU64(const Bytes& b, size_t off);  // throws if out of range
 void putBytes(Bytes& b, const Bytes& v);   // length-prefixed
 void putBn(Bytes& b, const BIGNUM* v, size_t width);
 

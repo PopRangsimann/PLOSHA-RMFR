@@ -305,8 +305,15 @@ def exp5(res, out):
     ax[1].legend()
     draw(ax[2], series(B, pb, "b_rec", "failure_ratio", scale=1e-3), order, "Failure ratio", r"$B_{rec}$ per epoch (KB)",
          "(c) Recovery traffic vs failure ratio")
-    draw(ax[3], series(A, pa, "storage_bytes", "sensors", scale=1e-3), order, "Sensors", "Durable storage per epoch (KB)",
-         "(d) Durable storage")
+    # (d) Durable storage and registration overhead (tex 4380-4383): two
+    # measures with different units, so two stacked axes, not a dual axis.
+    spec = ax[3].get_subplotspec().subgridspec(2, 1, hspace=0.15)
+    fig.delaxes(ax[3])
+    d_top, d_bot = fig.add_subplot(spec[0]), fig.add_subplot(spec[1])
+    draw(d_top, series(A, pa, "storage_bytes", "sensors", scale=1e-3), order, "", "Storage (KB)",
+         "(d) Durable storage and registration overhead")
+    d_top.tick_params(labelbottom=False)
+    draw(d_bot, series(A, pa, "registration_latency_ms", "sensors"), order, "Sensors", "Registration (ms)", "")
     ax[0].legend()
     save(fig, out, "Exp5.pdf")
 

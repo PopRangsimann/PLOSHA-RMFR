@@ -52,6 +52,41 @@ NodeStatus classify(const Prediction& p, double tau_r) {
     return (p.risk >= tau_r) ? NodeStatus::Critical : NodeStatus::Stable;
 }
 
+bool needsAssessment(NodeStatus s) { return s != NodeStatus::Stable; }
+
+bool committedBy(double t_freeze, double deadline) {
+    return t_freeze >= 0.0 && t_freeze <= deadline + 1e-9;
+}
+
+std::vector<uint8_t> statusMessage(const StatusReport& sr) {
+    std::vector<uint8_t> m = {'S', 'T', 'A', 'T'};
+    auto put = [&m](uint64_t v, int bytes) {
+        for (int b = bytes - 1; b >= 0; --b) m.push_back(static_cast<uint8_t>(v >> (8 * b)));
+    };
+    put(sr.i, 4);
+    put(sr.e, 4);
+    put(sr.q, 8);
+    put(static_cast<uint64_t>(std::llround(sr.t * 1e6)), 8);
+    for (double x : {sr.W, sr.Q}) put(static_cast<uint64_t>(std::llround(x * 1e9)), 8);
+    return m;
+}
+
+KeyUse keyUsePolicy(uint64_t uses, uint64_t limit) {
+    if (uses >= limit) return KeyUse::Refuse;
+    if (uses >= limit / 2) return KeyUse::Rotate;
+    return KeyUse::Ok;
+}
+
+StatusCheck validStatus(const StatusReport& sr, uint32_t e_cur, uint64_t q_last, double now,
+                        double fresh_window) {
+    if (sr.e != e_cur) return StatusCheck::WrongEpoch;
+    if (sr.q <= q_last) return StatusCheck::Replayed;
+    if (!(sr.t <= now && now - sr.t <= fresh_window)) return StatusCheck::Stale;
+    for (double x : {sr.W, sr.Q})
+        if (!(x >= 0.0 && x <= 1.0)) return StatusCheck::OutOfRange;
+    return StatusCheck::Ok;
+}
+
 // ---------------------------------------------------------------------------
 // Phase III
 // ---------------------------------------------------------------------------
