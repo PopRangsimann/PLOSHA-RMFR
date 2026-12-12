@@ -32,7 +32,7 @@
 
 \usepackage{array}
 \usepackage{pifont}
-\newcommand{\cmark}{\ding{51}} % checkmark
+\newcommand{\cmark}{\ding{51}}\newcommand{\sample}{\xleftarrow{\$}} % checkmark; \sample = uniform sampling
 \newcommand{\xmark}{\ding{55}} % cross mark
 
 % ---- Text & formatting ----
@@ -2006,8 +2006,8 @@ The KRM derives
 Y_j(t)=
 \begin{cases}
 0,&\text{observed node outage},\\
-\lambda_s\mathbf 1[V_j^{exec}(t)=1]
-+\lambda_v V_j^{exec}(t),
+\begin{array}{@{}l@{}}\lambda_s\mathbf 1[V_j^{exec}(t)=1]\\
+\quad+\lambda_v V_j^{exec}(t),\end{array}
 &\text{otherwise},
 \end{cases}
 \end{equation}
@@ -3412,7 +3412,7 @@ Let $N_s$ denote the number of sensor reports per aggregation epoch, $m^{*}$ the
 \setlength{\tabcolsep}{5pt}
 \renewcommand{\arraystretch}{1.2}
 
-\begin{tabular}{lcccc}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{lcccc}
 \toprule
 \textbf{Scheme}
 &
@@ -3482,7 +3482,7 @@ $T_{\mathrm{del}},T_{\mathrm{sel}},T_{\mathrm{fail}}$
 \\
 
 \bottomrule
-\end{tabular}
+\end{tabular}\end{adjustbox}
 
 \vspace{1mm}
 \parbox{0.98\textwidth}{\scriptsize
