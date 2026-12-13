@@ -1869,7 +1869,13 @@ struct Simulation::Impl {
         bytes(de.e, cat, (rt.size() + sig.size()) * static_cast<size_t>(sensors_per_domain));
         DE* dp = &de;
         at(now + NET_KRM_S, [dp, slots, node]() {
-            for (int k : slots) dp->route[k] = node;
+            // A route update names the writer it was issued for. If the KRM
+            // has reassigned the slot since (e.g. a delegation decided while
+            // an orphan restore was still in flight), this update is stale and
+            // must not overwrite the newer route: sensors would keep sending,
+            // and resending U_due, to a node that no longer writes the slot.
+            for (int k : slots)
+                if (dp->writer[k] == node) dp->route[k] = node;
         });
     }
 
@@ -2085,6 +2091,28 @@ struct Simulation::Impl {
                 for (int k : slots) {
                     if (de.writer[k] != cand) continue;
                     const SlotReg& g = de.reg[k];
+                    // The restoring node may already be this slot's writer
+                    // with live local state that is ahead of the registry,
+                    // e.g. slots returned to an owner that kept admitting
+                    // them (reassignOrphans) and whose own checkpoint is
+                    // still in flight. That state already contains the
+                    // registered one (same writer lineage, cover is a
+                    // superset), so it is kept; overwriting it would drop
+                    // admitted reports and make the next checkpoint shrink
+                    // below the registered cover.
+                    {
+                        auto cur = L.slots.find(k);
+                        if (cur != L.slots.end() && cur->second.sent_version >= g.version) {
+                            const std::set<uint32_t> have(cur->second.cover.begin(), cur->second.cover.end());
+                            bool superset = true;
+                            for (uint32_t idx : g.cover)
+                                if (!have.count(idx)) {
+                                    superset = false;
+                                    break;
+                                }
+                            if (superset) continue;
+                        }
+                    }
                     LocalSlot s;
                     if (g.version > 0) {
                         if (!g.C || !g.src) throw std::logic_error("registered checkpoint without state");
