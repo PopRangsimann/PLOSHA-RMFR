@@ -100,7 +100,7 @@ noise.
      IQR, exact paired permutation p-value, bootstrap CI, Holm step-down, alpha 0.05), the Exp5 trade-off table on
      synthetic data with a known answer, and the values plotted in Figure 5 panel (d).
 5. The existing suites still run: T2 equations, T3 crypto, T4 engine and Exp1-6 configuration, T10 removed items,
-   T11 planted faults (52 mutations in the code; each must be caught by a named assertion), T12 reproducibility,
+   T11 planted faults (55 mutations in the code; each must be caught by a named assertion), T12 reproducibility,
    T13 SEV-SNP tooling self-test.
 
 Run it yourself: `cd schemes/plosha_rmfr/src/tests && bash run_tests.sh --no-sgx`

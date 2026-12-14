@@ -464,28 +464,51 @@ int main() {
         ASSERT_EQ(not_resent, 0, "every report lost at a crashed writer was resent (stale delegated route)");
     }
 
-    TEST_SECTION("Delegation credential refused after a failover: slots return to the current owner");
+    TEST_SECTION("Failover while a delegation is in flight: the delegated slots move to the new owner");
     {
-        // A delegation credential issued under generation g reaches its
-        // recipient after the owner failed over (g + 1): the recipient refuses
-        // it (stale), and the KRM must return the slots to the new owner, with
-        // keys, route update and U_due resend. Three outages per epoch at 25%
-        // over four epochs with seed 38 hits this under the reference
-        // calibration.
+        // The owner fails over while a delegation it issued is still in
+        // flight: the slots' route still names the failed owner. Failover
+        // takes those slots over with the rest; the delegation credential,
+        // issued under the old generation, is refused if it still arrives,
+        // and returns nothing. Four outages per epoch at 25% over four epochs
+        // with seed 26 hits this under the reference calibration.
+        RunConfig c;
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.num_epochs = 4;
+        c.failures_per_epoch = 4;
+        c.failure_fraction = 0.25;
+        Result r = run(c, ctx, 26);
+        ASSERT(r.audit.failover_inflight_slots > 0,
+               "in-flight delegated slots taken over at failover (" << r.audit.failover_inflight_slots << ")");
+        ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (in-flight delegation)");
+    }
+
+    TEST_SECTION("Recovery target lost, and nodes restarting inside a recovery window (tex 1678-1679)");
+    {
+        // A failover or delegation target that crashes before the operation
+        // completes terminates it: Active is cleared on detection, otherwise
+        // every later non-emergency recovery of the domain-epoch is refused.
+        // A node that restarts re-attests as a new enclave without the state
+        // it held: domain-epochs still in their recovery window that it owned
+        // are reassessed (failover), and slots it wrote go back to the owner.
+        // Three outages per epoch at mid-epoch over four epochs with seed 23
+        // hits all three under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
         c.num_fog_nodes = 10;
         c.num_epochs = 4;
         c.failures_per_epoch = 3;
-        c.failure_fraction = 0.25;
-        Result r = run(c, ctx, 38);
-        ASSERT(r.audit.delegation_stale > 0, "stale delegation credential refused by its recipient (" << r.audit.delegation_stale << ")");
-        // The failover already moved those slots to the new owner: their route
-        // still named the failed owner, so the refused credential returns
-        // nothing and no report waits for a second transfer.
-        ASSERT(r.audit.failover_inflight_slots > 0,
-               "in-flight delegated slots taken over at failover (" << r.audit.failover_inflight_slots << ")");
-        ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (refused delegation)");
+        c.failure_fraction = 0.5;
+        Result r = run(c, ctx, 23);
+        ASSERT(r.audit.recovery_terminated > 0,
+               "recovery operation terminated when its target failed (" << r.audit.recovery_terminated << ")");
+        ASSERT(r.audit.restart_revoked_owner > 0,
+               "restarted owner loses its open domain-epochs (" << r.audit.restart_revoked_owner << ")");
+        ASSERT(r.audit.restart_revoked_slots > 0,
+               "restarted writer loses its slots (" << r.audit.restart_revoked_slots << ")");
+        ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (restarts)");
+        ASSERT_EQ(r.audit.coverage_violations, 0, "coverage invariant holds (restarts)");
     }
 
     TEST_SECTION("Delegation under burst and degraded nodes");
