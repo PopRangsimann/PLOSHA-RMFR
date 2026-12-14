@@ -1350,6 +1350,26 @@ struct Simulation::Impl {
                         for (int k : rejected) {
                             if (dp2->writer[k] != j) continue;
                             LocalSlot& s = localSlot(L, static_cast<uint32_t>(k));
+                            // Resynchronizing only fixes the version and the
+                            // generation. If the local state does not contain
+                            // the registered cover, it is left over from an
+                            // earlier tenure of this node (e.g. a Ref.[38]
+                            // failover back to a former owner) and the
+                            // restore that is still in flight replaces it;
+                            // resending it would shrink the registered cover.
+                            {
+                                const std::set<uint32_t> have(s.cover.begin(), s.cover.end());
+                                bool superset = true;
+                                for (uint32_t idx : dp2->reg[k].cover)
+                                    if (!have.count(idx)) {
+                                        superset = false;
+                                        break;
+                                    }
+                                if (!superset) {
+                                    audit.stale_local_resync_skipped++;
+                                    continue;
+                                }
+                            }
                             s.sent_version = dp2->reg[k].version;
                             L.gen = dp2->gen;
                             markDirty(*dp2, j, k);
