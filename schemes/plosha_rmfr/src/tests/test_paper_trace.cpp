@@ -538,6 +538,7 @@ int main() {
         {"1630-1651", "Mode_i(t)="},
         {"1646", "\\tau_1<\\tau_2<\\tau_3"},
         {"1657-1666", "\\mathsf{Allow}_i(t)"},
+        {"1678-1679", "active flag is cleared upon"},
         {"1681-1686", "bypass the cooldown"},
         {"1690-1704", "N_i^{\\mathrm{act}}(e)"},
         {"1714-1730", "eligible candidate set"},

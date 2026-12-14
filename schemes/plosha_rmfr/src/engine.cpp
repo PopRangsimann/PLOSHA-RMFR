@@ -199,6 +199,9 @@ struct DE {           // domain-epoch (i, e)
     std::vector<Report> rep;
     std::vector<std::vector<uint32_t>> E;   // E_{i,e,k}
     std::vector<int> writer;                // authorized slot writer (KRM)
+    std::vector<uint64_t> writer_inc;       // attested incarnation the slot was assigned to
+    uint64_t owner_inc = 0;                 // attested incarnation the domain-epoch was assigned to
+    int rc_target = -1;                     // node the active recovery operation depends on
     std::vector<int> route;                 // sensors' routing per slot
     std::vector<char> writer_changed;       // slot writer reassigned this epoch
     std::vector<SlotReg> reg;
@@ -208,6 +211,7 @@ struct DE {           // domain-epoch (i, e)
     std::vector<Envelope> env;
     std::vector<char> generated, acked;
     std::vector<int> lost_at;    // node a report was last lost at (crashed writer), -1 if none
+    std::vector<double> lost_t;  // time of that loss
     std::vector<char> resent;    // retransmitted after being lost
     // timing per report
     std::vector<double> t_admit, t_regd;
@@ -271,6 +275,7 @@ struct View {         // KRM's view of a node
     double t_state = 0;
     uint64_t q_last = 0;  // q_i^last of the last accepted status report
     bool available = true, attested = true, reserved = false;
+    uint64_t inc = 0;     // attestations of this node: a restarted enclave is a new incarnation
     double last_hb = 0;
     double rel = 1.0;
     const SigningKey* key = nullptr;
@@ -452,6 +457,7 @@ struct Simulation::Impl {
         v.key = n.key.get();
         v.available = true;
         v.attested = true;
+        v.inc++;
         v.last_hb = now;
         v.t_state = now;
         v.cur = NodeState{0, 0, 0, v.rel};
@@ -600,6 +606,43 @@ struct Simulation::Impl {
         });
     }
 
+    // Authority over a domain-epoch or slot is bound to the attested enclave
+    // incarnation it was assigned to. A node that restarts re-attests as a
+    // fresh enclave without the state it held (keys, local aggregates), so
+    // the KRM treats its earlier assignments as unavailable, exactly like
+    // before the restart, until they are failed over or reassigned.
+    bool ownerLive(const DE& de) const {
+        return views[de.owner].available && views[de.owner].inc == de.owner_inc;
+    }
+    bool writerLive(const DE& de, int k) const {
+        const int w = de.writer[k];
+        return views[w].available && views[w].inc == de.writer_inc[k];
+    }
+
+    // Node j restarted and re-attested. Domain-epochs still open from before
+    // (in their recovery window) that it owned or wrote slots for lost that
+    // state: the KRM reassigns its slots to a live owner, or reassesses a
+    // domain-epoch it owned so that failover can take over.
+    void revokeRestarted(int j) {
+        for (auto& row : des)
+            for (auto& dep : row) {
+                if (!dep || dep->finalized) continue;
+                DE& de = *dep;
+                std::vector<int> lost;
+                for (int k = 0; k < de.m; ++k)
+                    if (de.writer[k] == j && !writerLive(de, k)) lost.push_back(k);
+                const bool owner_lost = de.owner == j && !ownerLive(de);
+                if (lost.empty() && !owner_lost) continue;
+                if (owner_lost) {
+                    audit.restart_revoked_owner++;
+                    assess(de, true);
+                } else {
+                    audit.restart_revoked_slots += static_cast<int64_t>(lost.size());
+                    reassignOrphans(de, lost);
+                }
+            }
+    }
+
     void heartbeatTimeout(int j, double expect) {
         View& v = views[j];
         if (v.last_hb != expect || !v.available) return;
@@ -612,6 +655,15 @@ struct Simulation::Impl {
                 DE& de = *dep;
                 for (auto& f : de.fails)
                     if (f.node == j && f.t_detect < 0) f.t_detect = now;
+                // The active recovery operation depended on j (the failover
+                // or delegation target) and can no longer complete: it is
+                // terminated (Active cleared, tex 1678-1679) so that later
+                // recovery of this domain-epoch is not blocked for good.
+                if (de.rc.active && de.rc_target == j) {
+                    de.rc.active = false;
+                    de.rc_target = -1;
+                    audit.recovery_terminated++;
+                }
                 if (de.owner == j) {
                     assess(de, true);
                 } else {
@@ -722,6 +774,7 @@ struct Simulation::Impl {
                 nd.win_lat_n = 0;
                 nd.win_start = now;
                 attestNode(nd.id);
+                revokeRestarted(nd.id);
             }
         for (auto& v : views) v.reserved = false;
         if (cfg.degrade_from_epoch >= 0 && e == cfg.degrade_from_epoch) {
@@ -784,6 +837,7 @@ struct Simulation::Impl {
         de.t_end = t0 + EPOCH_S;
         de.deadline = de.t_end + T_REC_S;
         de.owner = d.owner;
+        de.owner_inc = views[d.owner].inc;
         de.gen = d.gen_counter;
         de.kv = d.kv;
         const int64_t N = static_cast<int64_t>(sensors_per_domain) * R;
@@ -824,6 +878,7 @@ struct Simulation::Impl {
         }
         const size_t nr = de.rep.size();
         de.writer.assign(de.m, d.owner);
+        de.writer_inc.assign(de.m, views[d.owner].inc);
         de.writer_changed.assign(de.m, 0);
         if (cfg.recovery == Recovery::Ref37 || cfg.recovery == Recovery::Ref38) de.backup = leastLoadedOther(d.owner);
         if (cfg.recovery == Recovery::Ref37) de.rep_held.assign(de.rep.size(), 0);
@@ -834,6 +889,7 @@ struct Simulation::Impl {
         de.generated.assign(nr, 0);
         de.acked.assign(nr, 0);
         de.lost_at.assign(nr, -1);
+        de.lost_t.assign(nr, -1.0);
         de.resent.assign(nr, 0);
         de.t_admit.assign(nr, -1);
         de.t_regd.assign(nr, -1);
@@ -906,6 +962,7 @@ struct Simulation::Impl {
     // A report reached (or was addressed to) a crashed writer.
     void noteLost(DE& de, uint32_t idx, int node) {
         de.lost_at[idx] = node;
+        de.lost_t[idx] = now;
         de.resent[idx] = 0;
     }
 
@@ -1350,6 +1407,26 @@ struct Simulation::Impl {
                         for (int k : rejected) {
                             if (dp2->writer[k] != j) continue;
                             LocalSlot& s = localSlot(L, static_cast<uint32_t>(k));
+                            // Resynchronizing only fixes the version and the
+                            // generation. If the local state does not contain
+                            // the registered cover, it is left over from an
+                            // earlier tenure of this node (e.g. a Ref.[38]
+                            // failover back to a former owner) and the
+                            // restore that is still in flight replaces it;
+                            // resending it would shrink the registered cover.
+                            {
+                                const std::set<uint32_t> have(s.cover.begin(), s.cover.end());
+                                bool superset = true;
+                                for (uint32_t idx : dp2->reg[k].cover)
+                                    if (!have.count(idx)) {
+                                        superset = false;
+                                        break;
+                                    }
+                                if (!superset) {
+                                    audit.stale_local_resync_skipped++;
+                                    continue;
+                                }
+                            }
                             s.sent_version = dp2->reg[k].version;
                             L.gen = dp2->gen;
                             markDirty(*dp2, j, k);
@@ -1409,7 +1486,7 @@ struct Simulation::Impl {
         enqueue(KRM, de.e, [this, dp, detection, t_enq]() -> Done {
             DE& de = *dp;
             if (de.finalized) return {};
-            if (baselineScheduler() && !detection && views[de.owner].available) {
+            if (baselineScheduler() && !detection && ownerLive(de)) {
                 // Model inference is scheduling overhead (tex 4095-4098):
                 // charged to the KRM; training is reported separately.
                 CpuTimer mt;
@@ -1430,7 +1507,7 @@ struct Simulation::Impl {
             const Domain& d = domains[de.i];
             const Thresholds& tau = d.aflto.tau;
             const int own = de.owner;
-            const bool avail = views[own].available;
+            const bool avail = ownerLive(de);
             const Prediction p = pred(own);
             const double v_op = vop(de);
             const bool phi = recoveryRequest(avail, v_op, tau.tau_v);
@@ -1501,8 +1578,10 @@ struct Simulation::Impl {
         audit.delegations_active++;
         A(de.e).add("delegations_active", 1);
         A(de.e).add("migrations", 1);
+        de.rc_target = cand;
         for (int k : future) {
             de.writer[k] = cand;
+            de.writer_inc[k] = views[cand].inc;
             de.writer_changed[k] = 1;
             nodes[cand].ep_assigned[de.e] += static_cast<int64_t>(de.E[k].size());
         }
@@ -1741,6 +1820,7 @@ struct Simulation::Impl {
                 return;
             }
             activation(de, emergency);
+            de.rc_target = cand;
             failover(de, cand);
             return;
         }
@@ -1869,7 +1949,19 @@ struct Simulation::Impl {
         bytes(de.e, cat, (rt.size() + sig.size()) * static_cast<size_t>(sensors_per_domain));
         DE* dp = &de;
         at(now + NET_KRM_S, [dp, slots, node]() {
-            for (int k : slots) dp->route[k] = node;
+            // A route update names the writer it was issued for. If the KRM
+            // has reassigned the slot since (e.g. a delegation decided while
+            // an orphan restore was still in flight), this update is stale and
+            // must not overwrite the newer route: sensors would keep sending,
+            // and resending U_due, to a node that no longer writes the slot.
+            //
+            // An update is stale only if a newer one already routes the slot
+            // to its current writer. If the route still names some other node
+            // (e.g. a crashed writer, because the writer changed again while
+            // this restore finished), the update is applied: the U_due resend
+            // that travels with it must not go to a dead node.
+            for (int k : slots)
+                if (dp->writer[k] == node || dp->route[k] != dp->writer[k]) dp->route[k] = node;
         });
     }
 
@@ -1903,7 +1995,7 @@ struct Simulation::Impl {
                     miss.push_back(idx);
                     any = true;
                 }
-            if (any && !views[de.writer[k]].available) orphan.push_back(k);
+            if (any && !writerLive(de, k)) orphan.push_back(k);
         }
         if (!orphan.empty()) {
             reassignOrphans(de, orphan);
@@ -1927,9 +2019,10 @@ struct Simulation::Impl {
     // which restores their registered checkpoints.
     void reassignOrphans(DE& de, const std::vector<int>& slots) {
         const int own = de.owner;
-        if (!views[own].available) return;  // handled by failover
+        if (!ownerLive(de)) return;  // handled by failover
         for (int k : slots) {
             de.writer[k] = own;
+            de.writer_inc[k] = de.owner_inc;
             de.writer_changed[k] = 1;
             nodes[own].ep_assigned[de.e] += static_cast<int64_t>(de.E[k].size());
         }
@@ -1952,11 +2045,25 @@ struct Simulation::Impl {
             x->gen = d.gen_counter;
             x->owner = cand;
             x->scope_nodes.insert(cand);
+            // Slots the old owner wrote, slots of unavailable delegates, and
+            // slots whose delegation was still in flight: their route still
+            // names the old owner because the delegate has not verified its
+            // credential yet. That credential carries the old generation and
+            // will be refused, so until the refusal reaches the KRM sensors
+            // would keep sending these slots to the failed owner. They move
+            // to the new owner with the rest.
             std::vector<int> slots;
-            for (int k = 0; k < x->m; ++k)
-                if (x->writer[k] == old || !views[x->writer[k]].available) slots.push_back(k);
+            for (int k = 0; k < x->m; ++k) {
+                const bool inflight = x->route[k] == old && x->writer[k] != old && writerLive(*x, k);
+                if (x->writer[k] == old || !writerLive(*x, k) || inflight) {
+                    slots.push_back(k);
+                    if (inflight) audit.failover_inflight_slots++;
+                }
+            }
+            x->owner_inc = views[cand].inc;
             for (int k : slots) {
                 x->writer[k] = cand;
+                x->writer_inc[k] = views[cand].inc;
                 x->writer_changed[k] = 1;
                 nodes[cand].ep_assigned[x->e] += static_cast<int64_t>(x->E[k].size());
             }
@@ -2085,6 +2192,28 @@ struct Simulation::Impl {
                 for (int k : slots) {
                     if (de.writer[k] != cand) continue;
                     const SlotReg& g = de.reg[k];
+                    // The restoring node may already be this slot's writer
+                    // with live local state that is ahead of the registry,
+                    // e.g. slots returned to an owner that kept admitting
+                    // them (reassignOrphans) and whose own checkpoint is
+                    // still in flight. That state already contains the
+                    // registered one (same writer lineage, cover is a
+                    // superset), so it is kept; overwriting it would drop
+                    // admitted reports and make the next checkpoint shrink
+                    // below the registered cover.
+                    {
+                        auto cur = L.slots.find(k);
+                        if (cur != L.slots.end() && cur->second.sent_version >= g.version) {
+                            const std::set<uint32_t> have(cur->second.cover.begin(), cur->second.cover.end());
+                            bool superset = true;
+                            for (uint32_t idx : g.cover)
+                                if (!have.count(idx)) {
+                                    superset = false;
+                                    break;
+                                }
+                            if (superset) continue;
+                        }
+                    }
                     LocalSlot s;
                     if (g.version > 0) {
                         if (!g.C || !g.src) throw std::logic_error("registered checkpoint without state");
@@ -2350,10 +2479,21 @@ struct Simulation::Impl {
         if (retransOn())
             for (uint32_t idx = 0; idx < de.rep.size(); ++idx) {
                 if (de.lost_at[idx] < 0 || de.resent[idx] || de.reg_flag[idx]) continue;
-                bool restored = false;
+                // The outage the report was lost in is the latest crash of
+                // that node at or before the loss; a node can crash again
+                // (after restarting) inside the same recovery window, and a
+                // restore of an earlier outage does not cover a later loss.
+                const FailRec* in = nullptr;
                 for (const auto& f : de.fails)
-                    restored |= f.node == de.lost_at[idx] && f.t_restore >= 0 && f.t_restore + NET_KRM_S < de.deadline;
+                    if (f.node == de.lost_at[idx] && f.t_fail <= de.lost_t[idx] && (!in || f.t_fail >= in->t_fail)) in = &f;
+                const bool restored = in && in->t_restore >= 0 && in->t_restore + NET_KRM_S < de.deadline;
                 if (restored) audit.lost_not_resent++;
+                else
+                    for (const auto& f : de.fails)
+                        if (&f != in && f.node == de.lost_at[idx] && f.t_restore >= 0 && f.t_restore + NET_KRM_S < de.deadline) {
+                            audit.lost_in_later_outage++;
+                            break;
+                        }
             }
         for (auto& f : de.fails) {
             if (f.owner) {
