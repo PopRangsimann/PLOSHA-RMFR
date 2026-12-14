@@ -1958,9 +1958,17 @@ struct Simulation::Impl {
             x->gen = d.gen_counter;
             x->owner = cand;
             x->scope_nodes.insert(cand);
+            // Slots the old owner wrote, slots of unavailable delegates, and
+            // slots whose delegation was still in flight: their route still
+            // names the old owner because the delegate has not verified its
+            // credential yet. That credential carries the old generation and
+            // will be refused, so until the refusal reaches the KRM sensors
+            // would keep sending these slots to the failed owner. They move
+            // to the new owner with the rest.
             std::vector<int> slots;
             for (int k = 0; k < x->m; ++k)
-                if (x->writer[k] == old || !views[x->writer[k]].available) slots.push_back(k);
+                if (x->writer[k] == old || !views[x->writer[k]].available || x->route[k] == old)
+                    slots.push_back(k);
             for (int k : slots) {
                 x->writer[k] = cand;
                 x->writer_changed[k] = 1;
