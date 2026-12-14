@@ -1894,8 +1894,14 @@ struct Simulation::Impl {
             // an orphan restore was still in flight), this update is stale and
             // must not overwrite the newer route: sensors would keep sending,
             // and resending U_due, to a node that no longer writes the slot.
+            //
+            // An update is stale only if a newer one already routes the slot
+            // to its current writer. If the route still names some other node
+            // (e.g. a crashed writer, because the writer changed again while
+            // this restore finished), the update is applied: the U_due resend
+            // that travels with it must not go to a dead node.
             for (int k : slots)
-                if (dp->writer[k] == node) dp->route[k] = node;
+                if (dp->writer[k] == node || dp->route[k] != dp->writer[k]) dp->route[k] = node;
         });
     }
 
