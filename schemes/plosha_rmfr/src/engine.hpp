@@ -158,6 +158,7 @@ struct RunAudit {
     int64_t assess_skipped_stable = 0, assess_critical = 0, assess_unavailable = 0;
     int64_t delegation_credentials_issued = 0, delegation_credentials_verified = 0, delegation_stale = 0,
             delegation_expired = 0;
+    int64_t failover_inflight_slots = 0;  // delegated slots not yet routed to their delegate, taken over at failover
     int64_t recovery_creds_verified = 0, recovery_cred_stale = 0, recovery_cred_expired = 0;
     int64_t commitments_verified = 0;
     int64_t sched_latency_below_cpu = 0;  // decision finished sooner than its own CPU time

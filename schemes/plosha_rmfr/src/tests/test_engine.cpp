@@ -480,6 +480,11 @@ int main() {
         c.failure_fraction = 0.25;
         Result r = run(c, ctx, 38);
         ASSERT(r.audit.delegation_stale > 0, "stale delegation credential refused by its recipient (" << r.audit.delegation_stale << ")");
+        // The failover already moved those slots to the new owner: their route
+        // still named the failed owner, so the refused credential returns
+        // nothing and no report waits for a second transfer.
+        ASSERT(r.audit.failover_inflight_slots > 0,
+               "in-flight delegated slots taken over at failover (" << r.audit.failover_inflight_slots << ")");
         ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (refused delegation)");
     }
 

@@ -1966,9 +1966,13 @@ struct Simulation::Impl {
             // would keep sending these slots to the failed owner. They move
             // to the new owner with the rest.
             std::vector<int> slots;
-            for (int k = 0; k < x->m; ++k)
-                if (x->writer[k] == old || !views[x->writer[k]].available || x->route[k] == old)
+            for (int k = 0; k < x->m; ++k) {
+                const bool inflight = x->route[k] == old && x->writer[k] != old && views[x->writer[k]].available;
+                if (x->writer[k] == old || !views[x->writer[k]].available || inflight) {
                     slots.push_back(k);
+                    if (inflight) audit.failover_inflight_slots++;
+                }
+            }
             for (int k : slots) {
                 x->writer[k] = cand;
                 x->writer_changed[k] = 1;
