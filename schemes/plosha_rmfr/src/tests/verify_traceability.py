@@ -45,6 +45,8 @@ FILES = {
     "AWS": "aws/launch_full_run.sh", "EM": "aws/expected_measurement.txt",
     "SNP": SRC + "tests/test_tee_hardware_snp.sh", "RT": SRC + "tests/run_tests.sh",
     "TEX": "References/PLOSHA-RMFR.tex",
+    "AV": "docs/evidence/aws_run6/verify_full_run.log",
+    "AM": "docs/evidence/aws_run6/run_metadata_exp1_A.txt",
 }
 # test prefix -> (test source, run_tests.sh section)
 TESTS = {

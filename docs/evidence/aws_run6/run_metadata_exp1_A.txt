@@ -1,0 +1,33 @@
+experiment: paper Exp1 (exp1_ablation)
+timestamp_utc: 2026-12-14T22:52:27Z
+git_commit: c2d0da2
+platform: Linux 7.0.0-1021-aws x86_64
+hostname: <redacted>
+execution_mode: sev-snp
+snp_measurement: 1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b
+snp_policy: 0x2030000
+snp_vmpl: 0
+snp_report_data: 245e5934b83d8da462a79b5eace491791a03e562844164310ac9969cdbb894b616c690b245dc0c5919fa432bcc05a01629e5b503c9484ab305305f4ff40eab0d
+attestation_latency_us: 6665.54
+runs: 30
+epochs: 30
+smoke: false
+variant_filter: none
+dataset: /home/ubuntu/plosha/dataset/plosha_dataset.csv
+paillier_key_bits: 2048
+sweep_points: 45
+threads: 8
+calibrated_costs: beta_p=28.0828 beta_c=20.0826 beta_s=10.1644 beta_rec=197.431 c0=0.1 (ms)
+calibration_created_utc: 2026-12-14T20:38:03Z
+calibration_host: <redacted>
+calibration_load_threads: 8
+calibration_source: /home/ubuntu/plosha/schemes/plosha_rmfr/calibration_snp.txt
+cost_model: paillier_enc=0.172863ms+0ms/KiB paillier_mul=0.0163649ms+0ms/KiB paillier_dec=2.86484ms+0ms/KiB aead_enc=0.00117816ms+0.000264912ms/KiB aead_dec=0.00116408ms+0.000263067ms/KiB hmac=0.00199904ms+0.000590333ms/KiB sha256=0.000634351ms+0.00057701ms/KiB sign=0.0275485ms+0.000565161ms/KiB verify=0.0675513ms+0.000575718ms/KiB keygen=0.0314325ms+0ms/KiB random=0.00138793ms+0ms/KiB flop=7.10388e-07ms+0ms/KiB
+clock: simulated; service time = calibrated primitive costs / server rate
+fog_speed_scale: 0.001
+bpv_pool_k: 2048/16
+epoch_s: 60
+reports_per_sensor: 2
+m_range: [1,16] fixed_m=8
+timing_s: T_HB=3 T_CP=2 T_REC=30 T_COOL=5
+attestation_key_der: 3059301306072a8648ce3d020106082a8648ce3d03010703420004cb31f964cf95bb970860892f7ee83bbff29fb4635112c9de1680769461c948d4d004de57df53bcb39160b8807adb536858599cb309e452ecf6e529d41262dfcf
