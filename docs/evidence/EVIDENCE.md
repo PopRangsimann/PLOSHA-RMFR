@@ -16,8 +16,8 @@ MATCH, each with a test that fails on the old behaviour.
 - **234 claims** in total (173 equations, 19 protocol steps, 21 parameters, 10 experiment settings, 6 figures,
   3 platform statements, 2 tooling rows). Each one points to the exact code line and to a test that passed in the
   recorded log.
-- **168 MATCH, 49 PROOF, 10 ANALYTIC**: the code does what the tex says and a test proves it.
-- **5 IMPLICIT, 2 PENDING-AWS**: listed below. No PARTIAL, MISMATCH, DISCLOSE, PAPER or ADDITION rows remain.
+- **170 MATCH, 49 PROOF, 10 ANALYTIC**: the code does what the tex says and a test proves it.
+- **5 IMPLICIT**: listed below. No PARTIAL, MISMATCH, DISCLOSE, PAPER, ADDITION or PENDING-AWS rows remain.
 
 Full per-row table with resolved `file:line` for every claim: [TRACEABILITY.md](TRACEABILITY.md) (generated).
 Machine-readable matrix: [traceability.tsv](traceability.tsv). Test log: [logs/](logs/).
@@ -134,10 +134,12 @@ T13 needs `xxd` on the machine (Ubuntu package `xxd`).
 O_init (EQ-792), Agg_i (EQ-1564), RecStatus (EQ-2033), Rec_i (EQ-2043), FB_i (EQ-2232): every field exists and is
 tested; the tuple is not serialized because RMFR and AFLTO run in the same KRM process.
 
-### Only observable on AWS (PENDING-AWS)
+### Confirmed on AWS (formerly PENDING-AWS)
 
-PLAT-HW (c6a.4xlarge, EPYC 7R13, SEV-SNP at VMPL0) and PLAT-CHAIN (VLEK → ASVK → ARK). Configured in the scripts and
-self-tested on synthetic evidence (T13); confirming them needs the AWS run, which has not been started.
+PLAT-HW (c6a.4xlarge, SEV-SNP at VMPL0) and PLAT-CHAIN (VLEK → ASVK → ARK) are now MATCH, anchored on the full AWS run
+(run 6, commit c2d0da2): [aws_run6/verify_full_run.log](aws_run6/verify_full_run.log) and
+[aws_run6/run_metadata_exp1_A.txt](aws_run6/run_metadata_exp1_A.txt) (host names redacted). snpguest reports the
+processor family as Milan; the exact model EPYC 7R13 comes from the AWS c6a specification, not from the run itself.
 
 ## Fixed while building this evidence
 

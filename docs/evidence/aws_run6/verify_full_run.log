@@ -1,0 +1,420 @@
+========================================
+  Full-run verification
+  results : /home/ubuntu/verify
+  dirs    : exp1_ablation exp2_scheduling exp3_recovery exp4_granularity exp5_communication exp6_completeness
+========================================
+
+[1] exit codes
+  pass: A EXIT_CODE=0
+  pass: B EXIT_CODE=0
+
+[2] experiment directories and results
+  pass: A exp1_ablation/run_metadata.txt
+  pass: A exp1_ablation/results_scalability.csv: 30 data rows
+  pass: A exp1_ablation/results_failure.csv: 15 data rows
+  pass: A exp2_scheduling/run_metadata.txt
+  pass: A exp2_scheduling/results.csv: 36 data rows
+  pass: A exp3_recovery/run_metadata.txt
+  pass: A exp3_recovery/results_failure_rate.csv: 120 data rows
+  pass: A exp3_recovery/results_crash_timing.csv: 36 data rows
+  pass: A exp4_granularity/run_metadata.txt
+  pass: A exp4_granularity/results.csv: 110 data rows
+  pass: A exp5_communication/run_metadata.txt
+  pass: A exp5_communication/results_sensors.csv: 36 data rows
+  pass: A exp5_communication/results_recovery.csv: 60 data rows
+  pass: A exp6_completeness/run_metadata.txt
+  pass: A exp6_completeness/results.csv: 60 data rows
+  pass: B exp1_ablation/run_metadata.txt
+  pass: B exp1_ablation/results_scalability.csv: 30 data rows
+  pass: B exp1_ablation/results_failure.csv: 15 data rows
+  pass: B exp2_scheduling/run_metadata.txt
+  pass: B exp2_scheduling/results.csv: 36 data rows
+  pass: B exp3_recovery/run_metadata.txt
+  pass: B exp3_recovery/results_failure_rate.csv: 120 data rows
+  pass: B exp3_recovery/results_crash_timing.csv: 36 data rows
+  pass: B exp4_granularity/run_metadata.txt
+  pass: B exp4_granularity/results.csv: 110 data rows
+  pass: B exp5_communication/run_metadata.txt
+  pass: B exp5_communication/results_sensors.csv: 36 data rows
+  pass: B exp5_communication/results_recovery.csv: 60 data rows
+  pass: B exp6_completeness/run_metadata.txt
+  pass: B exp6_completeness/results.csv: 60 data rows
+
+[3] SEV-SNP evidence (test_tee_hardware_snp.sh)
+========================================
+  T8-SNP: AMD SEV-SNP hardware evidence
+  output_dir : /home/ubuntu/verify/A/plosha/schemes/plosha_rmfr
+  certs_dir  : /home/ubuntu/verify/A/plosha/schemes/plosha_rmfr/snp_certs
+  snpguest   : /opt/snpguest/target/release/snpguest
+  processor  : milan
+========================================
+
+[setup] tools and certificate chain
+  pass: snpguest: snpguest 0.11.0
+  pass: ARK + ASVK fetched from AMD KDS (milan)
+  pass: VLEK from host: /home/ubuntu/verify/A/plosha/schemes/plosha_rmfr/snp_certs/vlek.pem
+  pass: expected measurement 1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b (/home/ubuntu/plosha/aws/expected_measurement.txt)
+
+[exp1_ablation]
+  pass: (a) execution_mode=sev-snp
+  pass: report size 1184 bytes
+  pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+  pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+  pass: (c) report_data == SHA-512(snp_pubkey.der)
+  pass: (c) snp_pubkey.der parses as a public key
+  pass: metadata snp_measurement matches report
+  pass: metadata snp_report_data matches report
+  pass: metadata snp_vmpl=0 matches report
+  pass: metadata snp_policy=0x2030000 matches report
+  pass: attestation_latency_us=6665.54
+  pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+  pass: (f) git_commit=c2d0da2 (clean)
+  pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+  pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+  pass: (h) manifest: 8 well-formed entries
+  pass: (h) every listed hash matches the file on disk
+  pass: (h) no unlisted files
+  pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+  pass: (j) calibration.txt == calibration_snp.txt
+
+[exp2_scheduling]
+  pass: (a) execution_mode=sev-snp
+  pass: report size 1184 bytes
+  pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+  pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+  pass: (c) report_data == SHA-512(snp_pubkey.der)
+  pass: (c) snp_pubkey.der parses as a public key
+  pass: metadata snp_measurement matches report
+  pass: metadata snp_report_data matches report
+  pass: metadata snp_vmpl=0 matches report
+  pass: metadata snp_policy=0x2030000 matches report
+  pass: attestation_latency_us=7526.91
+  pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+  pass: (f) git_commit=c2d0da2 (clean)
+  pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+  pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+  pass: (h) manifest: 7 well-formed entries
+  pass: (h) every listed hash matches the file on disk
+  pass: (h) no unlisted files
+  pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+  pass: (j) calibration.txt == calibration_snp.txt
+
+[exp3_recovery]
+  pass: (a) execution_mode=sev-snp
+  pass: report size 1184 bytes
+  pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+  pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+  pass: (c) report_data == SHA-512(snp_pubkey.der)
+  pass: (c) snp_pubkey.der parses as a public key
+  pass: metadata snp_measurement matches report
+  pass: metadata snp_report_data matches report
+  pass: metadata snp_vmpl=0 matches report
+  pass: metadata snp_policy=0x2030000 matches report
+  pass: attestation_latency_us=6869.3
+  pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+  pass: (f) git_commit=c2d0da2 (clean)
+  pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+  pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+  pass: (h) manifest: 8 well-formed entries
+  pass: (h) every listed hash matches the file on disk
+  pass: (h) no unlisted files
+  pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+  pass: (j) calibration.txt == calibration_snp.txt
+
+[exp4_granularity]
+  pass: (a) execution_mode=sev-snp
+  pass: report size 1184 bytes
+  pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+  pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+  pass: (c) report_data == SHA-512(snp_pubkey.der)
+  pass: (c) snp_pubkey.der parses as a public key
+  pass: metadata snp_measurement matches report
+  pass: metadata snp_report_data matches report
+  pass: metadata snp_vmpl=0 matches report
+  pass: metadata snp_policy=0x2030000 matches report
+  pass: attestation_latency_us=6727.19
+  pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+  pass: (f) git_commit=c2d0da2 (clean)
+  pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+  pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+  pass: (h) manifest: 8 well-formed entries
+  pass: (h) every listed hash matches the file on disk
+  pass: (h) no unlisted files
+  pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+  pass: (j) calibration.txt == calibration_snp.txt
+
+[exp5_communication]
+  pass: (a) execution_mode=sev-snp
+  pass: report size 1184 bytes
+  pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+  pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+  pass: (c) report_data == SHA-512(snp_pubkey.der)
+  pass: (c) snp_pubkey.der parses as a public key
+  pass: metadata snp_measurement matches report
+  pass: metadata snp_report_data matches report
+  pass: metadata snp_vmpl=0 matches report
+  pass: metadata snp_policy=0x2030000 matches report
+  pass: attestation_latency_us=7623.46
+  pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+  pass: (f) git_commit=c2d0da2 (clean)
+  pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+  pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+  pass: (h) manifest: 8 well-formed entries
+  pass: (h) every listed hash matches the file on disk
+  pass: (h) no unlisted files
+  pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+  pass: (j) calibration.txt == calibration_snp.txt
+
+[exp6_completeness]
+  pass: (a) execution_mode=sev-snp
+  pass: report size 1184 bytes
+  pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+  pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+  pass: (c) report_data == SHA-512(snp_pubkey.der)
+  pass: (c) snp_pubkey.der parses as a public key
+  pass: metadata snp_measurement matches report
+  pass: metadata snp_report_data matches report
+  pass: metadata snp_vmpl=0 matches report
+  pass: metadata snp_policy=0x2030000 matches report
+  pass: attestation_latency_us=7117.2
+  pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+  pass: (f) git_commit=c2d0da2 (clean)
+  pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+  pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+  pass: (h) manifest: 7 well-formed entries
+  pass: (h) every listed hash matches the file on disk
+  pass: (h) no unlisted files
+  pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+  pass: (j) calibration.txt == calibration_snp.txt
+
+[e] launch measurement identical across experiments
+  pass: (e) 6 directories, measurement 1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b
+
+[negative] forged evidence must FAIL
+  -- running checks on the flipped-byte copy (failures expected) --
+       pass: (a) execution_mode=sev-snp
+       pass: report size 1184 bytes
+       pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+       FAIL: (b) verify attestation failed: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. ERROR: VEK did NOT sign the Attestation Report! Error: VEK did NOT sign the Attestation Report!   [attestation]
+       pass: (c) report_data == SHA-512(snp_pubkey.der)
+       pass: (c) snp_pubkey.der parses as a public key
+       FAIL: metadata snp_measurement '1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b' != report 1fe05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b  [metadata]
+       pass: metadata snp_report_data matches report
+       pass: metadata snp_vmpl=0 matches report
+       pass: metadata snp_policy=0x2030000 matches report
+       pass: attestation_latency_us=6665.54
+       pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+       pass: (f) git_commit=c2d0da2 (clean)
+       pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+       pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+       pass: (h) manifest: 8 well-formed entries
+       FAIL: (h) hash mismatch: snp_report.bin: FAILED sha256sum: WARNING: 1 computed checksum did NOT match   [manifest]
+       pass: (h) no unlisted files
+       FAIL: (i) measurement 1fe05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b != expected '1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b'  [expected]
+       pass: (j) calibration.txt == calibration_snp.txt
+  -- running checks on the mismatched-key copy (failures expected) --
+       pass: (a) execution_mode=sev-snp
+       pass: report size 1184 bytes
+       pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+       pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+       FAIL: (c) report_data 245e5934b83d8da462a79b5eace491791a03e562844164310ac9969cdbb894b616c690b245dc0c5919fa432bcc05a01629e5b503c9484ab305305f4ff40eab0d != SHA-512(key) fee4429171d16486cde30c17cc3f6e5b47a917e7e8b25dd3b1492b27290b12e19d26bd182b18ad2d3687f4a3412564cbdf8ffb0a2bf103866f6b1882264039eb  [binding]
+       pass: (c) snp_pubkey.der parses as a public key
+       pass: metadata snp_measurement matches report
+       pass: metadata snp_report_data matches report
+       pass: metadata snp_vmpl=0 matches report
+       pass: metadata snp_policy=0x2030000 matches report
+       pass: attestation_latency_us=6665.54
+       pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+       pass: (f) git_commit=c2d0da2 (clean)
+       FAIL: (g) snp_pubkey.der 3059301306072a8648ce3d020106082a8648ce3d03010703420004aabd4e6706f3692b5e2dec31ef10b8c56bdeebdaca3ced50d999ae9a81324a0830e9d34bf5d986d9030c3421f1413c610490677534a741270c801d946aedf7a0 != attestation_key_der '3059301306072a8648ce3d020106082a8648ce3d03010703420004cb31f964cf95bb970860892f7ee83bbff29fb4635112c9de1680769461c948d4d004de57df53bcb39160b8807adb536858599cb309e452ecf6e529d41262dfcf'  [keymeta]
+       FAIL: (h) results_manifest.sig does not verify over results_manifest.txt with snp_pubkey.der  [mansig]
+       pass: (h) manifest: 8 well-formed entries
+       FAIL: (h) hash mismatch: snp_pubkey.der: FAILED sha256sum: WARNING: 1 computed checksum did NOT match   [manifest]
+       pass: (h) no unlisted files
+       pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+       pass: (j) calibration.txt == calibration_snp.txt
+  -- running checks on the mismatched-metadata-key copy (failures expected) --
+       pass: (a) execution_mode=sev-snp
+       pass: report size 1184 bytes
+       pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+       pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+       pass: (c) report_data == SHA-512(snp_pubkey.der)
+       pass: (c) snp_pubkey.der parses as a public key
+       pass: metadata snp_measurement matches report
+       pass: metadata snp_report_data matches report
+       pass: metadata snp_vmpl=0 matches report
+       pass: metadata snp_policy=0x2030000 matches report
+       pass: attestation_latency_us=6665.54
+       pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+       pass: (f) git_commit=c2d0da2 (clean)
+       FAIL: (g) snp_pubkey.der 3059301306072a8648ce3d020106082a8648ce3d03010703420004cb31f964cf95bb970860892f7ee83bbff29fb4635112c9de1680769461c948d4d004de57df53bcb39160b8807adb536858599cb309e452ecf6e529d41262dfcf != attestation_key_der '3059301306072a8648ce3d020106082a8648ce3d030107034200048e091ae41537a911c89a767ed2073d1abd8e7c99cda5fd546096bb2153c9c7ea94d2d59bab6437dcfb11fc07fd60c3860bba98557e4d1381ecae6f2aa7c86b0b'  [keymeta]
+       pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+       pass: (h) manifest: 8 well-formed entries
+       FAIL: (h) hash mismatch: run_metadata.txt: FAILED sha256sum: WARNING: 1 computed checksum did NOT match   [manifest]
+       pass: (h) no unlisted files
+       pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+       pass: (j) calibration.txt == calibration_snp.txt
+  -- running checks on the tampered-results_failure.csv copy (failures expected) --
+       pass: (a) execution_mode=sev-snp
+       pass: report size 1184 bytes
+       pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+       pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+       pass: (c) report_data == SHA-512(snp_pubkey.der)
+       pass: (c) snp_pubkey.der parses as a public key
+       pass: metadata snp_measurement matches report
+       pass: metadata snp_report_data matches report
+       pass: metadata snp_vmpl=0 matches report
+       pass: metadata snp_policy=0x2030000 matches report
+       pass: attestation_latency_us=6665.54
+       pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+       pass: (f) git_commit=c2d0da2 (clean)
+       pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+       pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+       pass: (h) manifest: 8 well-formed entries
+       FAIL: (h) hash mismatch: results_failure.csv: FAILED sha256sum: WARNING: 1 computed checksum did NOT match   [manifest]
+       pass: (h) no unlisted files
+       pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+       pass: (j) calibration.txt == calibration_snp.txt
+  -- running checks on the unlisted-file copy (failures expected) --
+       pass: (a) execution_mode=sev-snp
+       pass: report size 1184 bytes
+       pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+       pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+       pass: (c) report_data == SHA-512(snp_pubkey.der)
+       pass: (c) snp_pubkey.der parses as a public key
+       pass: metadata snp_measurement matches report
+       pass: metadata snp_report_data matches report
+       pass: metadata snp_vmpl=0 matches report
+       pass: metadata snp_policy=0x2030000 matches report
+       pass: attestation_latency_us=6665.54
+       pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+       pass: (f) git_commit=c2d0da2 (clean)
+       pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+       pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+       pass: (h) manifest: 8 well-formed entries
+       pass: (h) every listed hash matches the file on disk
+       FAIL: (h) files not in the manifest: results_extra.csv  [manifest]
+       pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+       pass: (j) calibration.txt == calibration_snp.txt
+  -- running checks on the rehashed-unsigned-manifest copy (failures expected) --
+       pass: (a) execution_mode=sev-snp
+       pass: report size 1184 bytes
+       pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+       pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+       pass: (c) report_data == SHA-512(snp_pubkey.der)
+       pass: (c) snp_pubkey.der parses as a public key
+       pass: metadata snp_measurement matches report
+       pass: metadata snp_report_data matches report
+       pass: metadata snp_vmpl=0 matches report
+       pass: metadata snp_policy=0x2030000 matches report
+       pass: attestation_latency_us=6665.54
+       pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+       pass: (f) git_commit=c2d0da2 (clean)
+       pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+       FAIL: (h) results_manifest.sig does not verify over results_manifest.txt with snp_pubkey.der  [mansig]
+       pass: (h) manifest: 8 well-formed entries
+       pass: (h) every listed hash matches the file on disk
+       pass: (h) no unlisted files
+       pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+       pass: (j) calibration.txt == calibration_snp.txt
+  -- running checks on the wrong-expected-measurement copy (failures expected) --
+       pass: (a) execution_mode=sev-snp
+       pass: report size 1184 bytes
+       pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+       pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+       pass: (c) report_data == SHA-512(snp_pubkey.der)
+       pass: (c) snp_pubkey.der parses as a public key
+       pass: metadata snp_measurement matches report
+       pass: metadata snp_report_data matches report
+       pass: metadata snp_vmpl=0 matches report
+       pass: metadata snp_policy=0x2030000 matches report
+       pass: attestation_latency_us=6665.54
+       pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+       pass: (f) git_commit=c2d0da2 (clean)
+       pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+       pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+       pass: (h) manifest: 8 well-formed entries
+       pass: (h) every listed hash matches the file on disk
+       pass: (h) no unlisted files
+       FAIL: (i) measurement 1ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b != expected '0ee05b1a018e72d04b52e293e368a44d11a740ca7daa407dd5829cb0f7787af23df4a3782e291d0436bc0df61b4fdd0b'  [expected]
+       pass: (j) calibration.txt == calibration_snp.txt
+  -- running checks on the foreign-calibration copy (failures expected) --
+       pass: (a) execution_mode=sev-snp
+       pass: report size 1184 bytes
+       pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+       pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+       pass: (c) report_data == SHA-512(snp_pubkey.der)
+       pass: (c) snp_pubkey.der parses as a public key
+       pass: metadata snp_measurement matches report
+       pass: metadata snp_report_data matches report
+       pass: metadata snp_vmpl=0 matches report
+       pass: metadata snp_policy=0x2030000 matches report
+       pass: attestation_latency_us=6665.54
+       pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+       pass: (f) git_commit=c2d0da2 (clean)
+       pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+       pass: (h) results_manifest.sig (P1363) verifies with snp_pubkey.der
+       pass: (h) manifest: 8 well-formed entries
+       pass: (h) every listed hash matches the file on disk
+       pass: (h) no unlisted files
+       pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+       FAIL: (j) /tmp/tmp.0nhIaF7sxw/neg_calibration/calibration.txt missing or differs from /tmp/tmp.0nhIaF7sxw/other_calibration.txt  [calibration]
+  -- running checks on the DER-signature copy (failures expected) --
+       pass: (a) execution_mode=sev-snp
+       pass: report size 1184 bytes
+       pass: (b) verify certs: The AMD ARK was self-signed! The AMD ASVK was signed by the AMD ARK! The VLEK was signed by the AMD ASVK! 
+       pass: (b) verify attestation: Reported TCB Boot Loader from certificate matches the attestation report. Reported TCB TEE from certificate matches the attestation report. Reported TCB SNP from certificate matches the attestation report. Reported TCB Microcode from certificate matches the attestation report. VEK signed the Attestation Report! 
+       pass: (c) report_data == SHA-512(snp_pubkey.der)
+       pass: (c) snp_pubkey.der parses as a public key
+       pass: metadata snp_measurement matches report
+       pass: metadata snp_report_data matches report
+       pass: metadata snp_vmpl=0 matches report
+       pass: metadata snp_policy=0x2030000 matches report
+       pass: attestation_latency_us=6665.54
+       pass: (d) policy 0x2030000: DEBUG bit 19 = 0
+       pass: (f) git_commit=c2d0da2 (clean)
+       pass: (g) snp_pubkey.der == attestation_key_der in run_metadata.txt
+       FAIL: (h) results_manifest.sig is not a 64-byte P1363 r||s signature  [mansig]
+       pass: (h) manifest: 8 well-formed entries
+       pass: (h) every listed hash matches the file on disk
+       pass: (h) no unlisted files
+       pass: (i) measurement == expected (/home/ubuntu/plosha/aws/expected_measurement.txt)
+       pass: (j) calibration.txt == calibration_snp.txt
+  pass: flipped byte in snp_report.bin is rejected
+  pass: mismatched snp_pubkey.der is rejected
+  pass: mismatched attestation_key_der in run_metadata.txt is rejected
+  pass: changed byte in a results file is rejected
+  pass: unlisted file in the experiment directory is rejected
+  pass: re-hashed manifest without a new signature is rejected
+  pass: measurement different from the expected value is rejected
+  pass: calibration other than the tree's own is rejected
+  pass: signature that is not 64-byte P1363 is rejected
+
+ALL PASSED
+  pass: SEV-SNP tree passes test_tee_hardware_snp.sh
+
+[4] native tree: execution_mode native everywhere, no SNP evidence
+  pass: 12 run_metadata.txt files
+  pass: no SNP evidence files in the native tree
+
+[5] same clean commit
+  pass: every run at commit c2d0da2
+
+[6] per-machine calibration
+  pass: present: /home/ubuntu/verify/A/plosha/schemes/plosha_rmfr/calibration_snp.txt
+  pass: present: /home/ubuntu/verify/B/plosha/schemes/plosha_rmfr/calibration_native.txt
+  pass: A and B calibrations differ (each measured on its own machine)
+  pass: A exp1_ablation/calibration.txt == calibration_snp.txt
+  pass: A exp2_scheduling/calibration.txt == calibration_snp.txt
+  pass: A exp3_recovery/calibration.txt == calibration_snp.txt
+  pass: A exp4_granularity/calibration.txt == calibration_snp.txt
+  pass: A exp5_communication/calibration.txt == calibration_snp.txt
+  pass: A exp6_completeness/calibration.txt == calibration_snp.txt
+  pass: B exp1_ablation/calibration.txt == calibration_native.txt
+  pass: B exp2_scheduling/calibration.txt == calibration_native.txt
+  pass: B exp3_recovery/calibration.txt == calibration_native.txt
+  pass: B exp4_granularity/calibration.txt == calibration_native.txt
+  pass: B exp5_communication/calibration.txt == calibration_native.txt
+  pass: B exp6_completeness/calibration.txt == calibration_native.txt
+
+FULL RUN VERIFIED
