@@ -425,15 +425,15 @@ int main() {
         // route reach a live node that is no longer the slot's writer. It
         // rejects them (AuthorizedWriter) and they are explained by the
         // reassignment, not by a crash. Three outages per epoch at 25% over
-        // three epochs with seed 7 produce such rejections under the
+        // four epochs with seed 1 produce such rejections under the
         // reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
         c.num_fog_nodes = 10;
-        c.num_epochs = 3;
+        c.num_epochs = 4;
         c.failures_per_epoch = 3;
         c.failure_fraction = 0.25;
-        Result r = run(c, ctx, 7);
+        Result r = run(c, ctx, 1);
         ASSERT(r.audit.unauthorized_reassigned > 0,
                "reports rejected at a live node whose slot was reassigned (" << r.audit.unauthorized_reassigned << ")");
         ASSERT_EQ(r.audit.unauthorized_unexplained, 0,
@@ -448,15 +448,15 @@ int main() {
         // its reports reach the dead owner. The failover does not transfer that
         // slot, yet the reports are missing and due: U_due = E_due \ R (tex
         // 1540-1548) must include them in the failover's retransmission batch
-        // (counted as lost_outside_moved). Three outages per epoch at 50% with
-        // seed 15 produce such reports under the reference calibration.
+        // (counted as lost_outside_moved). Four outages per epoch at 50% with
+        // seed 39 produce such reports under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
         c.num_fog_nodes = 10;
-        c.num_epochs = 3;
-        c.failures_per_epoch = 3;
+        c.num_epochs = 4;
+        c.failures_per_epoch = 4;
         c.failure_fraction = 0.5;
-        Result r = run(c, ctx, 15);
+        Result r = run(c, ctx, 39);
         const int64_t outside = r.audit.lost_outside_moved, not_resent = r.audit.lost_not_resent,
                       delegations = r.audit.delegations_active, failovers = r.audit.failovers;
         ASSERT(delegations > 0 && failovers > 0, "delegations (" << delegations << ") and failovers (" << failovers << ") exercised");
@@ -471,14 +471,16 @@ int main() {
         // takes those slots over with the rest; the delegation credential,
         // issued under the old generation, is refused if it still arrives,
         // and returns nothing. Four outages per epoch at 25% over four epochs
-        // with seed 26 hits this under the reference calibration.
+        // with seed 54, on nodes at 0.4x speed so that credentials wait behind
+        // reports, hits this under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
         c.num_fog_nodes = 10;
         c.num_epochs = 4;
         c.failures_per_epoch = 4;
         c.failure_fraction = 0.25;
-        Result r = run(c, ctx, 26);
+        c.speed_multiplier = 0.4;
+        Result r = run(c, ctx, 54);
         ASSERT(r.audit.failover_inflight_slots > 0,
                "in-flight delegated slots taken over at failover (" << r.audit.failover_inflight_slots << ")");
         ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (in-flight delegation)");
@@ -492,15 +494,16 @@ int main() {
         // A node that restarts re-attests as a new enclave without the state
         // it held: domain-epochs still in their recovery window that it owned
         // are reassessed (failover), and slots it wrote go back to the owner.
-        // Three outages per epoch at mid-epoch over four epochs with seed 23
-        // hits all three under the reference calibration.
+        // Four outages per epoch at 25% over four epochs with seed 56, on nodes
+        // at 0.4x speed, hits all three under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
         c.num_fog_nodes = 10;
         c.num_epochs = 4;
-        c.failures_per_epoch = 3;
-        c.failure_fraction = 0.5;
-        Result r = run(c, ctx, 23);
+        c.failures_per_epoch = 4;
+        c.failure_fraction = 0.25;
+        c.speed_multiplier = 0.4;
+        Result r = run(c, ctx, 56);
         ASSERT(r.audit.recovery_terminated > 0,
                "recovery operation terminated when its target failed (" << r.audit.recovery_terminated << ")");
         ASSERT(r.audit.restart_revoked_owner > 0,
@@ -509,6 +512,43 @@ int main() {
                "restarted writer loses its slots (" << r.audit.restart_revoked_slots << ")");
         ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (restarts)");
         ASSERT_EQ(r.audit.coverage_violations, 0, "coverage invariant holds (restarts)");
+    }
+
+    TEST_SECTION("Simultaneous outages: replacements are reserved, frozen epochs are not interrupted (tex 1751-1755)");
+    {
+        // Three of ten nodes crash together, so several domains look for a
+        // replacement between two telemetry reports. Each selected node is
+        // reserved, so no node takes over two domains in one epoch.
+        RunConfig c;
+        c.num_sensors = 1000;
+        c.num_fog_nodes = 10;
+        c.num_epochs = 4;
+        c.failures_per_epoch = 3;
+        c.failure_fraction = 0.5;
+        Result r = run(c, ctx, 23);
+        ASSERT(r.audit.failovers >= 6, "several domains fail over (" << r.audit.failovers << ")");
+        ASSERT_EQ(r.audit.max_domains_taken_over, 1, "[RESERVE] a replacement takes over one domain per epoch");
+        // A mid-epoch crash falls exactly on the previous epoch's recovery
+        // deadline. That epoch's state is frozen: it is not an outage with
+        // zero recovery time. Ref. [24] never recovers lost reports, so its
+        // previous epochs are still open at the deadline.
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = 1;
+        c.dmc = false;
+        c.recovery = Recovery::Ref24;
+        Result q = run(c, ctx, 23);
+        ASSERT(q.audit.crashes_after_freeze > 0,
+               "crashes at a previous epoch's deadline exercised (" << q.audit.crashes_after_freeze << ")");
+        ASSERT(q.audit.min_outage_window_s >= 0.5 * EPOCH_S + T_REC_S - 1e-6,
+               "[FREEZE] a frozen domain-epoch records no outage (shortest window " << q.audit.min_outage_window_s << " s)");
+        ASSERT_NEAR(minOf(q, "recovery_latency_ms"), 60000.0, 1e-3,
+                    "[FREEZE] unrecovered mid-epoch outages all last until the deadline");
+        // Ref. [37]/[38] replicas are spread over the nodes, not all placed
+        // on the one that is least loaded when the epoch is planned.
+        c.recovery = Recovery::Ref37;
+        Result b = run(c, ctx, 23);
+        ASSERT(b.audit.max_backups_per_node >= 1 && b.audit.max_backups_per_node <= 2,
+               "[BACKUP] replicas spread over the nodes (at most " << b.audit.max_backups_per_node << " per node)");
     }
 
     TEST_SECTION("Delegation under burst and degraded nodes");
@@ -547,7 +587,7 @@ int main() {
         c.num_fog_nodes = 10;
         c.failures_per_epoch = 2;
         c.failure_fraction = 0.5;
-        Result r = run(c, ctx, 3);
+        Result r = run(c, ctx, 7);
         const RunAudit& a = r.audit;
         ASSERT(a.status_accepted > 0 && a.status_rejected_replay == 0 && a.status_rejected_range == 0,
                "[SR] KRM accepted signed status reports, none replayed or out of range (" << a.status_accepted << ")");

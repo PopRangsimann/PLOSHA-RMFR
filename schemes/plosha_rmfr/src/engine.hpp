@@ -160,6 +160,10 @@ struct RunAudit {
             delegation_expired = 0;
     int64_t failover_inflight_slots = 0;  // delegated slots not yet routed to their delegate, taken over at failover
     int64_t stale_local_resync_skipped = 0;  // rejected checkpoints of stale local state not resent
+    int64_t max_domains_taken_over = 0;  // distinct domains failed over to one node within one epoch
+    double min_outage_window_s = 1e300;  // shortest time from a recorded outage to its recovery deadline
+    int64_t crashes_after_freeze = 0;    // node crashes that found a domain-epoch's state already frozen
+    int64_t max_backups_per_node = 0;    // Ref. [37]/[38]: backups designated on one node in one epoch
     int64_t recovery_terminated = 0;   // Active cleared because the operation's target node became unavailable
     int64_t restart_revoked_owner = 0;  // open domain-epochs whose owner restarted without its state
     int64_t restart_revoked_slots = 0;  // slots whose writer restarted without its state

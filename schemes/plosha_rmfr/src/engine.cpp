@@ -274,7 +274,9 @@ struct View {         // KRM's view of a node
     NodeState cur, hat;
     double t_state = 0;
     uint64_t q_last = 0;  // q_i^last of the last accepted status report
-    bool available = true, attested = true, reserved = false;
+    bool available = true, attested = true;
+    bool reserved = false;     // processing resources reserved in the current epoch ...
+    int reserved_for = -1;     // ... for this domain (-1: none)
     uint64_t inc = 0;     // attestations of this node: a restarted enclave is a new incarnation
     double last_hb = 0;
     double rel = 1.0;
@@ -776,7 +778,10 @@ struct Simulation::Impl {
                 attestNode(nd.id);
                 revokeRestarted(nd.id);
             }
-        for (auto& v : views) v.reserved = false;
+        for (auto& v : views) {
+            v.reserved = false;
+            v.reserved_for = -1;
+        }
         if (cfg.degrade_from_epoch >= 0 && e == cfg.degrade_from_epoch) {
             std::vector<int> idx(nodes.size());
             for (size_t j = 0; j < idx.size(); ++j) idx[j] = static_cast<int>(j);
@@ -786,6 +791,8 @@ struct Simulation::Impl {
             const int cnt = static_cast<int>(std::llround(cfg.degrade_node_fraction * nodes.size()));
             for (int c = 0; c < cnt; ++c) nodes[idx[c]].speed *= cfg.degrade_speed_multiplier;
         }
+        backups_held.assign(nodes.size(), 0);
+        taken_over.assign(nodes.size(), {});
         const int R = reportsPerSensor(e);
         des[e].resize(domains.size());
         for (size_t i = 0; i < domains.size(); ++i) {
@@ -880,7 +887,7 @@ struct Simulation::Impl {
         de.writer.assign(de.m, d.owner);
         de.writer_inc.assign(de.m, views[d.owner].inc);
         de.writer_changed.assign(de.m, 0);
-        if (cfg.recovery == Recovery::Ref37 || cfg.recovery == Recovery::Ref38) de.backup = leastLoadedOther(d.owner);
+        if (cfg.recovery == Recovery::Ref37 || cfg.recovery == Recovery::Ref38) de.backup = designateBackup(d.owner);
         if (cfg.recovery == Recovery::Ref37) de.rep_held.assign(de.rep.size(), 0);
         de.route.assign(de.m, d.owner);
         de.reg.resize(de.m);
@@ -1518,7 +1525,7 @@ struct Simulation::Impl {
             de.have_ru = true;
             int cand = -1;
             if (mode == RecoveryMode::Failover || mode == RecoveryMode::Delegation)
-                cand = selectCandidate(own, tau);
+                cand = selectCandidate(own, tau, de.i);
             // Ref. [37] / [38]: failover goes to the designated replica / standby.
             if (mode == RecoveryMode::Failover && de.backup >= 0 && de.backup != own &&
                 views[de.backup].available && nodes[de.backup].alive)
@@ -1536,11 +1543,14 @@ struct Simulation::Impl {
         });
     }
 
-    int selectCandidate(int exclude, const Thresholds& tau) const {
+    // Resources reserved for another domain are not available to this one;
+    // a node reserved for this domain (its standby delegate, tex 1775-1776)
+    // stays a candidate for it.
+    int selectCandidate(int exclude, const Thresholds& tau, int domain) const {
         int best = -1;
         double best_u = -kInf;
         for (size_t j = 0; j < nodes.size(); ++j) {
-            if (static_cast<int>(j) == exclude || views[j].reserved) continue;
+            if (static_cast<int>(j) == exclude || (views[j].reserved && views[j].reserved_for != domain)) continue;
             const Prediction p = pred(static_cast<int>(j));
             if (!candidateEligible(views[j].available, views[j].attested, fresh(static_cast<int>(j)), p,
                                    views[j].rel, C_MIN, tau))
@@ -1575,6 +1585,7 @@ struct Simulation::Impl {
         if (!guarded && !allowNonEmergency(de.rc, now, T_COOL_S, B_MAX, de.deadline)) return false;
         activation(de, false);
         views[cand].reserved = true;
+            views[cand].reserved_for = de.i;
         audit.delegations_active++;
         A(de.e).add("delegations_active", 1);
         A(de.e).add("migrations", 1);
@@ -1593,11 +1604,23 @@ struct Simulation::Impl {
     // ---- External baseline schedulers ------------------------------------
     // Ref. [24] has no sensor-side retransmission buffer.
     bool retransOn() const { return cfg.retransmission && cfg.recovery != Recovery::Ref24; }
-    int leastLoadedOther(int owner) const {
+    // Replica / standby placement of Ref. [37] and Ref. [38]. Both place
+    // backups subject to the host's resources, so a node already holding a
+    // backup of this epoch is used again only when every node holds as many;
+    // ties go to the least loaded node.
+    std::vector<int> backups_held;  // per node, designated in the current epoch
+    std::vector<std::set<int>> taken_over;  // per node, domains failed over to it in the current epoch
+    int designateBackup(int owner) {
         int best = -1;
         for (size_t j = 0; j < nodes.size(); ++j) {
             if (static_cast<int>(j) == owner || !views[j].available || !nodes[j].alive) continue;
-            if (best < 0 || views[j].cur.W < views[best].cur.W) best = static_cast<int>(j);
+            if (best < 0 || backups_held[j] < backups_held[best] ||
+                (backups_held[j] == backups_held[best] && views[j].cur.W < views[best].cur.W))
+                best = static_cast<int>(j);
+        }
+        if (best >= 0) {
+            backups_held[best]++;
+            audit.max_backups_per_node = std::max<int64_t>(audit.max_backups_per_node, backups_held[best]);
         }
         return best;
     }
@@ -1820,6 +1843,12 @@ struct Simulation::Impl {
                 return;
             }
             activation(de, emergency);
+            // The replacement's processing resources are reserved before the
+            // authorization is issued (tex 1751-1755), as for delegation.
+            // Without it, every domain failed over between two telemetry
+            // reports would select the same least-loaded node.
+            views[cand].reserved = true;
+            views[cand].reserved_for = de.i;
             de.rc_target = cand;
             failover(de, cand);
             return;
@@ -1843,6 +1872,7 @@ struct Simulation::Impl {
             if (kind == DelegationKind::Standby) {
                 activation(de, false);
                 views[cand].reserved = true;
+            views[cand].reserved_for = de.i;
                 audit.delegations_standby++;
                 A(de.e).add("delegations_standby", 1);
                 sendDsp(de, cand, {});
@@ -2038,6 +2068,9 @@ struct Simulation::Impl {
         std::vector<DE*> affected = {&de};
         d.gen_counter++;
         if (d.owner == old) d.owner = cand;
+        taken_over[cand].insert(de.i);
+        audit.max_domains_taken_over =
+            std::max<int64_t>(audit.max_domains_taken_over, static_cast<int64_t>(taken_over[cand].size()));
         d.rotate = true;  // fresh key for subsequent epochs
         audit.failovers++;
         if (cand == de.backup) audit.backup_failovers++;
@@ -2298,7 +2331,16 @@ struct Simulation::Impl {
         // Ground-truth outage bookkeeping for the recovery metrics.
         for (auto& row : des)
             for (auto& dep : row) {
+                // A domain-epoch whose state is already frozen (deadline
+                // reached or fully covered) is not interrupted: the crash
+                // leaves nothing to recover. A mid-epoch crash falls exactly
+                // on the previous epoch's deadline (T_rec = Delta / 2), and
+                // counting it would add an outage of zero recovery time.
                 if (!dep || dep->finalized) continue;
+                if (dep->finalize_queued) {
+                    audit.crashes_after_freeze++;
+                    continue;
+                }
                 DE& de = *dep;
                 bool involved = de.owner == j;
                 for (int k = 0; k < de.m && !involved; ++k) involved = de.writer[k] == j;
@@ -2306,6 +2348,7 @@ struct Simulation::Impl {
                 FailRec f;
                 f.node = j;
                 f.t_fail = now;
+                audit.min_outage_window_s = std::min(audit.min_outage_window_s, de.deadline - now);
                 f.owner = de.owner == j;
                 for (uint32_t idx = 0; idx < de.rep.size(); ++idx)
                     if (de.rep[idx].t_gen <= now) f.target.push_back(idx);
