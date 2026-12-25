@@ -3898,7 +3898,7 @@ analysis.
 \textbf{Group} & \textbf{Setting} \\
 \midrule
 Workload & $\Delta=60$\,s; 2 reports per sensor per epoch; 100 sensors per node \\
-Heterogeneity & capability ratio 5:1; fog speed = host core $/1000$ \\
+Heterogeneity & capability ratio 5:1; fog speed = host core $/500$ \\
 Partitioning & $m^*\in[1,16]$ ($[1,20]$ in Exp.~4); fixed $m=8$ \\
 Network & sensor--fog 5\,ms, fog--cloud 20\,ms, KRM 10\,ms; 100\,Mbit/s uplink \\
 Timing & heartbeat 1\,s, $T_{hb}=3$\,s; telemetry 5\,s (fresh 10\,s); $T_{cp}=2$\,s \\
@@ -3923,7 +3923,7 @@ The partitioning cost coefficients are
 calibrated using separate development traces
 and measured computation, communication,
 storage, and reconstruction costs.
-All parameters are fixed before test evaluation.
+All parameters were fixed before test evaluation, except the fog speed: it was changed from host core $/1000$ to $/500$ after a preliminary full run showed the slowest fog nodes overloaded even without failures. Every scheme uses the same value.
 
 \textit{Statistical Analysis.}
 Each configuration uses 30 independent runs

@@ -40,7 +40,7 @@ constexpr int FIXED_M = 8;
 // Fog nodes are resource-constrained devices: a node of relative speed 1.0
 // runs at FOG_SPEED_SCALE times the measuring host core, so a service time is
 // measured_cpu / (FOG_SPEED_SCALE * speed_j). KRM and cloud run at host speed.
-constexpr double FOG_SPEED_SCALE = 1.0 / 1000.0;
+constexpr double FOG_SPEED_SCALE = 1.0 / 500.0;
 constexpr double NET_SENSOR_FOG_S = 0.005;  // mean, spread by heterogeneity
 constexpr double NET_FOG_CLOUD_S = 0.020;
 constexpr double NET_KRM_S = 0.010;

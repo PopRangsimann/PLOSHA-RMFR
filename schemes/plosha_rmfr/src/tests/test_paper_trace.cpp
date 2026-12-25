@@ -430,7 +430,7 @@ int main() {
         // the evidence document lists them, and this pins them so the
         // document cannot drift from the code.
         ASSERT(EPOCH_S == 60.0 && REPORTS_PER_SENSOR == 2, "[PARAM-WORKLOAD] Delta = 60 s, 2 reports per sensor per epoch");
-        ASSERT(FOG_SPEED_SCALE == 1.0 / 1000.0, "[PARAM-SPEED] fog node speed = host core / 1000");
+        ASSERT(FOG_SPEED_SCALE == 1.0 / 500.0, "[PARAM-SPEED] fog node speed = host core / 500");
         ASSERT(NET_SENSOR_FOG_S == 0.005 && NET_FOG_CLOUD_S == 0.020 && NET_KRM_S == 0.010 && LINK_BYTES_PER_S == 12.5e6,
                "[PARAM-NET] sensor-fog 5 ms, fog-cloud 20 ms, KRM 10 ms, 100 Mbit/s uplink");
         ASSERT(HEARTBEAT_INTERVAL_S == 1.0 && T_HB_S == 3.0 && TELEMETRY_INTERVAL_S == 5.0 && T_CP_S == 2.0 &&
