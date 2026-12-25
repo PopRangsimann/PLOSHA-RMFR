@@ -97,19 +97,45 @@ def series(rows, path, metric, x, where=None, key="variant", scale=1.0):
     return {k: sorted(v) for k, v in out.items()}
 
 
-def draw(ax, data, order, xlabel, ylabel, title, logy=False, style=None):
-    for k in order:
+def dodged(xs, i, n, logx=False):
+    """Shift series i of n sideways by a small, fixed step so that series with
+    (near-)identical values stay visible side by side instead of hiding each
+    other. Display only: the plotted values are unchanged."""
+    if n < 2 or len(xs) < 2:
+        return list(xs)
+    off = (i - (n - 1) / 2.0) * 0.012
+    if logx:
+        f = (max(xs) / min(xs)) ** off
+        return [x * f for x in xs]
+    return [x + off * (max(xs) - min(xs)) for x in xs]
+
+
+def draw(ax, data, order, xlabel, ylabel, title, logy=False, style=None, logx=False, dodge=True):
+    for i, k in enumerate(order):
         if k not in data:
             raise DataError(f"series '{k}' missing for {title}")
         xs, ys, es = zip(*data[k])
+        if dodge:
+            xs = dodged(xs, i, len(order), logx)
         ls = style(k) if style else "-"
         ax.errorbar(xs, ys, yerr=es, label=LABEL.get(k, k), color=COLOR.get(k, INK), marker=MARK.get(k, "o"),
-                    linestyle=ls, capsize=2, elinewidth=1, markeredgecolor="white", markeredgewidth=0.8)
+                    linestyle=ls, capsize=2, elinewidth=1, markeredgecolor="white", markeredgewidth=0.8,
+                    linewidth=1.6, alpha=0.95)
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
     ax.set_title(title, fontsize=9, color=INK, loc="left")
     if logy:
         ax.set_yscale("log")
+    if logx:
+        from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
+        xs_all = sorted({float(x) for k in order for x, _, _ in data[k]})
+        ax.set_xscale("log")
+        ax.xaxis.set_major_locator(FixedLocator(xs_all))
+        ax.xaxis.set_minor_locator(NullLocator())
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}"))
+        for t in ax.get_xticklabels():
+            t.set_fontsize(7)
+            t.set_rotation(30)
 
 
 def figure(n):
@@ -117,8 +143,33 @@ def figure(n):
     return fig, axs.flatten()
 
 
+def top_legend(fig, ax, extra=()):
+    """One legend for the whole figure, above the panels, so it never covers data."""
+    h, l = ax.get_legend_handles_labels()
+    h, l = h + [e[0] for e in extra], l + [e[1] for e in extra]
+    fig.legend(h, l, loc="upper center", ncol=len(h) if len(h) <= 6 else (len(h) + 1) // 2, fontsize=7.5,
+               bbox_to_anchor=(0.5, 1.0), handlelength=2.2, columnspacing=1.2)
+    fig._top_legend = 0.94 if len(h) <= 6 else 0.90
+
+
+def bar_legend(ax, ncol):
+    """Stacked-bar legend in headroom above the bars instead of over them."""
+    lo, hi = ax.get_ylim()
+    ax.set_ylim(lo, hi * 1.45)
+    ax.legend(fontsize=6.5, ncol=ncol, loc="upper center", columnspacing=1.0, handlelength=1.5)
+
+
+def bar_names(ax):
+    """Scheme names under stacked bars: rotated so neighbours do not overlap."""
+    for t in ax.get_xticklabels():
+        t.set_rotation(25)
+        t.set_ha("right")
+        t.set_rotation_mode("anchor")
+        t.set_fontsize(7)
+
+
 def save(fig, out, name):
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, fig._top_legend) if getattr(fig, "_top_legend", None) else None)
     path = os.path.join(out, name)
     fig.savefig(path)
     plt.close(fig)
@@ -131,15 +182,15 @@ def exp1(res, out):
     A, B = read_csv(pa), read_csv(pb)
     order = ["flat_epoch", "fixed_slot", "adaptive_slot", "fixed_dmc", "full_plosha"]
     fig, ax = figure(4)
-    draw(ax[0], series(A, pa, "aggregation_latency_ms", "sensors"), order, "Sensors", "Latency (ms)",
-         "(a) Aggregation latency")
-    draw(ax[1], series(A, pa, "cpu_ms", "sensors", scale=1e-3), order, "Sensors", "CPU time per epoch (s)",
-         "(b) CPU time")
+    draw(ax[0], series(A, pa, "aggregation_latency_ms", "sensors"), order, "Sensors (log scale)", "Latency (ms)",
+         "(a) Aggregation latency", logx=True)
+    draw(ax[1], series(A, pa, "cpu_ms", "sensors", scale=1e-3), order, "Sensors (log scale)",
+         "CPU time per epoch (s)", "(b) CPU time", logx=True)
     draw(ax[2], series(B, pb, "g_reuse", "failure_fraction"), order, "Failure point (fraction of epoch)",
          r"$G_{\mathrm{reuse}}$", "(c) Checkpoint-reuse ratio")
     draw(ax[3], series(B, pb, "n_rec", "failure_fraction"), order, "Failure point (fraction of epoch)",
          r"$N_{\mathrm{rec}}$ (reports)", "(d) Reconstruction workload")
-    ax[0].legend(ncol=1)
+    top_legend(fig, ax[0])
     save(fig, out, "Exp1.pdf")
 
 
@@ -175,7 +226,7 @@ def exp2(res, out):
         ax[2].text(x + 0.3, ax[2].get_ylim()[1], txt, va="top", fontsize=7, color=INK2)
     draw(ax[3], series(R, p, "deadline_miss_ratio", "fog_nodes"), order, "Fog nodes", "Deadline-miss ratio",
          "(d) Deadline-miss ratio")
-    ax[0].legend()
+    top_legend(fig, ax[0])
     save(fig, out, "Exp2.pdf")
 
 
@@ -201,7 +252,8 @@ def exp3(res, out):
         bottoms = [b + v for b, v in zip(bottoms, vals)]
     ax[1].set_ylabel("Latency (s)")
     ax[1].set_title(f"(b) Recovery latency breakdown ({fmax:.0%} failed)", fontsize=9, loc="left")
-    ax[1].legend(fontsize=6.5)
+    bar_names(ax[1])
+    bar_legend(ax[1], 2)
     draw(ax[2], series(B, pb, "n_rec", "failure_fraction", where={"retransmission": "on"}), order,
          "Crash time (fraction of epoch)", r"$N_{\mathrm{rec}}$ (reports)", "(c) Reconstruction workload vs crash timing")
     on = series(B, pb, "v_rec", "failure_fraction", where={"retransmission": "on"})
@@ -209,17 +261,22 @@ def exp3(res, out):
     data = {}
     for v in order:
         data[v + "|on"], data[v + "|off"] = on[v], off[v]
-    for v in order:
+    for i, v in enumerate(order):
         for mode, ls in (("on", "-"), ("off", "--")):
             xs, ys, es = zip(*data[v + "|" + mode])
+            xs = dodged(xs, i, len(order))
             ax[3].errorbar(xs, ys, yerr=es, color=COLOR[v], marker=MARK[v], linestyle=ls, capsize=2,
+                           linewidth=1.6 if mode == "on" else 1.2, alpha=1.0 if mode == "on" else 0.7,
                            label=f"{LABEL[v]} ({'retx' if mode == 'on' else 'no retx'})",
                            markeredgecolor="white", markeredgewidth=0.8)
     ax[3].set_xlabel("Crash time (fraction of epoch)")
     ax[3].set_ylabel(r"$V^{rec}$")
     ax[3].set_title("(d) Coverage with and without retransmission", fontsize=9, loc="left")
-    ax[3].legend(fontsize=6.5)
-    ax[0].legend()
+    # Colours are the schemes of the figure legend; line style tells retransmission on/off.
+    from matplotlib.lines import Line2D
+    ax[3].legend([Line2D([], [], color=INK2, linestyle="-"), Line2D([], [], color=INK2, linestyle="--")],
+                 ["retx", "no retx"], fontsize=6.5, ncol=2, loc="best")
+    top_legend(fig, ax[0])
     save(fig, out, "Exp3.pdf")
 
 
@@ -243,7 +300,6 @@ def exp4(res, out):
     ax[0].set_xlabel("m (Fixed-m; dashed: analytical a m + b/m)")
     ax[0].set_ylabel("Cost (ms)")
     ax[0].set_title("(a) Predicted vs measured partitioning cost", fontsize=9, loc="left")
-    ax[0].legend(fontsize=6)
     # (b) selected m per condition: Adaptive, Risk-Only, oracle.
     w = 0.27
     xs = range(len(conds))
@@ -260,7 +316,7 @@ def exp4(res, out):
     ax[1].set_xticklabels([c.replace("_", "\n") for c in conds], fontsize=7)
     ax[1].set_ylabel("Selected m")
     ax[1].set_title("(b) Selected granularity", fontsize=9, loc="left")
-    ax[1].legend(fontsize=6.5)
+    bar_legend(ax[1], 3)
     for j, pol in enumerate(("adaptive", "risk_only")):
         vals = [float(grows[(c, pol)]["g_opt"]) for c in conds]
         errs = [ci95(float(grows[(c, pol)]["std_g_opt"]), int(grows[(c, pol)]["runs"])) for c in conds]
@@ -270,7 +326,7 @@ def exp4(res, out):
     ax[2].set_xticklabels([c.replace("_", "\n") for c in conds], fontsize=7)
     ax[2].set_ylabel(r"$G^{\mathrm{opt}}$")
     ax[2].set_title("(c) Empirical optimality gap", fontsize=9, loc="left")
-    ax[2].legend(fontsize=6.5)
+    bar_legend(ax[2], 2)
     for c in conds:
         fx = sorted((int(r["fixed_m"]), r) for r in R if r["condition"] == c and r["variant"] == "fixed")
         ax[3].plot([need(r, "c_cp", p) for _, r in fx],
@@ -280,8 +336,11 @@ def exp4(res, out):
     ax[3].set_yscale("log")
     ax[3].set_xlabel(r"Checkpoint cost $C^{cp}(m)$ (ms)")
     ax[3].set_ylabel(r"Risk $\cdot$ $C^{rec}(m)$ (ms)")
-    ax[3].set_title("(d) Checkpoint-reconstruction trade-off (m = 1..20)", fontsize=9, loc="left")
-    ax[3].legend(fontsize=6)
+    ax[3].set_title("(d) Checkpoint-reconstruction trade-off (m = 1..20)", fontsize=8, loc="left")
+    # Conditions share one colour across (a) and (d): one legend above the panels.
+    from matplotlib.lines import Line2D
+    top_legend(fig, ax[3], extra=((Line2D([], [], color=INK2, marker="o"), "measured (a)"),
+                                  (Line2D([], [], color=INK2, linestyle="--"), "analytical (a)")))
     save(fig, out, "Exp4.pdf")
 
 
@@ -291,8 +350,8 @@ def exp5(res, out):
     A, B = read_csv(pa), read_csv(pb)
     order = ["rmfr_nodmc", "fixed_dmc", "full_rmfr", "ref24_ppda", "ref37_ftws", "ref38_ftsec"]
     fig, ax = figure(4)
-    draw(ax[0], series(A, pa, "b_total", "sensors", scale=1e-6), order, "Sensors", "Bytes per epoch (MB)",
-         "(a) Communication cost vs sensors")
+    draw(ax[0], series(A, pa, "b_total", "sensors", scale=1e-6), order, "Sensors (log scale)",
+         "Bytes per epoch (MB)", "(a) Communication cost vs sensors", logx=True)
     fmid = sorted({float(r["failure_ratio"]) for r in B})[len({r["failure_ratio"] for r in B}) // 2]
     rows = {r["variant"]: r for r in B if float(r["failure_ratio"]) == fmid}
     bottoms = [0.0] * len(order)
@@ -302,7 +361,8 @@ def exp5(res, out):
         bottoms = [b + v for b, v in zip(bottoms, vals)]
     ax[1].set_ylabel("Bytes per epoch (MB)")
     ax[1].set_title(f"(b) Breakdown ({fmid:.0%} failed, 50 nodes)", fontsize=9, loc="left")
-    ax[1].legend()
+    bar_names(ax[1])
+    bar_legend(ax[1], 3)
     draw(ax[2], series(B, pb, "b_rec", "failure_ratio", scale=1e-3), order, "Failure ratio", r"$B_{rec}$ per epoch (KB)",
          "(c) Recovery traffic vs failure ratio")
     # (d) Durable storage and registration overhead (tex 4380-4383): two
@@ -311,10 +371,14 @@ def exp5(res, out):
     fig.delaxes(ax[3])
     d_top, d_bot = fig.add_subplot(spec[0]), fig.add_subplot(spec[1])
     draw(d_top, series(A, pa, "storage_bytes", "sensors", scale=1e-3), order, "", "Storage (KB)",
-         "(d) Durable storage and registration overhead")
+         "(d) Durable storage and registration overhead", logx=True)
     d_top.tick_params(labelbottom=False)
-    draw(d_bot, series(A, pa, "registration_latency_ms", "sensors"), order, "Sensors", "Registration (ms)", "")
-    ax[0].legend()
+    draw(d_bot, series(A, pa, "registration_latency_ms", "sensors"), order, "Sensors (log scale)", "Registration (ms)", "",
+         logx=True)
+    for a_ in (d_top, d_bot):
+        a_.yaxis.label.set_fontsize(6.5)
+    fig.align_ylabels([d_top, d_bot])
+    top_legend(fig, ax[0])
     save(fig, out, "Exp5.pdf")
 
 
@@ -349,9 +413,10 @@ def exp6(res, out):
     esum = max(need(r, "e_sum", p) for r in R)
     ax[3].set_ylabel("Fraction of domain-epochs")
     ax[3].set_title(rf"(d) Outcomes ({fmax:.0%} failed, $\tau_{{app}}$=0.95); max $E_{{sum}}$={esum:g}",
-                    fontsize=9, loc="left")
-    ax[3].legend(fontsize=6.5)
-    ax[0].legend()
+                    fontsize=7.5, loc="left")
+    bar_names(ax[3])
+    bar_legend(ax[3], 2)
+    top_legend(fig, ax[0])
     save(fig, out, "Exp6.pdf")
 
 
