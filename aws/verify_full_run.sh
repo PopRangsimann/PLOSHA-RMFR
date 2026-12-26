@@ -87,6 +87,26 @@ echo ""
 echo "[3] SEV-SNP evidence (test_tee_hardware_snp.sh)"
 if [ ! -f "$SNP_TEST" ]; then
     FAIL "missing $SNP_TEST"
+elif [ -d "$ROOT/A/parts" ]; then
+    # A run split over several instances: every part is checked with the
+    # certificates of its own host, and the parts together must cover every
+    # experiment. Check (i) requires the same launch measurement from all.
+    SEEN=""
+    for part in "$ROOT"/A/parts/*/; do
+        dirs=$(cat "$part/exp_dirs" 2>/dev/null)
+        [ -n "$dirs" ] || { FAIL "no experiments listed for $part"; continue; }
+        SEEN="$SEEN $dirs"
+        if PLOSHA_EXP_DIRS="$dirs" SNP_CERTS_DIR="$part/snp_certs" bash "$SNP_TEST" "$A_OUT"; then
+            PASS "SEV-SNP part $(basename "$part") ($(echo $dirs)) passes test_tee_hardware_snp.sh"
+        else
+            FAIL "SEV-SNP part $(basename "$part") fails test_tee_hardware_snp.sh"
+        fi
+    done
+    if [ "$(echo $SEEN | tr ' ' '\n' | sort)" = "$(echo $EXP_DIRS | tr ' ' '\n' | sort)" ]; then
+        PASS "the SEV-SNP parts cover every experiment exactly once"
+    else
+        FAIL "the SEV-SNP parts cover '$(echo $SEEN)', expected '$EXP_DIRS'"
+    fi
 elif PLOSHA_EXP_DIRS="$EXP_DIRS" SNP_CERTS_DIR="$A_OUT/snp_certs" bash "$SNP_TEST" "$A_OUT"; then
     PASS "SEV-SNP tree passes test_tee_hardware_snp.sh"
 else

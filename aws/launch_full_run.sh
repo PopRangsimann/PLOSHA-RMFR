@@ -12,15 +12,24 @@
 #
 #  Subcommands:
 #    launch --go [--commit SHA] [--max-hours N] [--epochs N] [--parallel MODE]
+#           [--split-a 1|3] [--split-b 1|3]
 #        Create the SG (SSH from this machine's IP only), launch A and B with
 #        aws/user_data.sh.tmpl, copy the code as a git bundle at SHA (default
-#        HEAD). Refuses without --go.
+#        HEAD). Refuses without --go. --split-a 3 replaces A by A1 (Exp3),
+#        A2 (Exp2, Exp5) and A3 (Exp1, Exp4, Exp6); --split-b likewise. The
+#        first instance of a platform measures the calibration and the others
+#        receive that same file: the modelled clock then has the same costs on
+#        all of them, as on one machine.
 #    collect
-#        Poll both instances over SSH every POLL_SEC seconds. When an instance
-#        raises its DONE marker, pull results.tgz. When both are in, run
-#        aws/verify_full_run.sh on A (it has snpguest), pull the verification
-#        log, release both instances (they power off = terminate) and delete
-#        the SG. Exit status = verification result.
+#        Poll every instance over SSH every POLL_SEC seconds. When an instance
+#        raises its DONE marker, pull results.tgz. When all are in, merge the
+#        parts into results/A and results/B, run aws/verify_full_run.sh on an
+#        SEV-SNP instance (it has snpguest), pull the verification log, release
+#        the instances (they power off = terminate) and delete the SG. Exit
+#        status = verification result. Restarting it resumes from the results
+#        already pulled.
+#    merge
+#        Only the merge step of collect (no AWS access).
 #    status
 #        Show the tagged instances and, over SSH, each one's progress.
 #    cleanup
@@ -30,6 +39,8 @@
 #  Env (defaults): AWS_REGION=us-east-2 KEY_NAME=plosha-snp
 #    KEY_FILE=~/.ssh/plosha-snp.pem AMI=ami-05ae021d2a6f8d5a2
 #    INSTANCE_TYPE=c6a.4xlarge POLL_SEC=300
+#    TAG_VALUE=plosha-snp-full SG_NAME=plosha-snp-full-sg (change both to
+#    keep two runs apart; every subcommand then needs the same values)
 #    STATE_DIR=<repo>/logs/aws_full_run (git-ignored)
 # ==========================================================================
 set -euo pipefail
@@ -43,8 +54,8 @@ INSTANCE_TYPE="${INSTANCE_TYPE:-c6a.4xlarge}"
 POLL_SEC="${POLL_SEC:-300}"
 STATE_DIR="${STATE_DIR:-$REPO/logs/aws_full_run}"
 TAG_KEY=Project
-TAG_VALUE=plosha-snp-full
-SG_NAME=plosha-snp-full-sg
+TAG_VALUE="${TAG_VALUE:-plosha-snp-full}"
+SG_NAME="${SG_NAME:-plosha-snp-full-sg}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 log() { echo "$(date -u +%FT%TZ) $*"; }
@@ -82,10 +93,21 @@ state_of() {
     --query "Reservations[0].Instances[0].State.Name" --output text 2>/dev/null || echo unknown
 }
 
-render_user_data() {  # role mode commit max_min epochs parallel out
+# Roles of this run (state file "roles"; runs before the split have none).
+roles() { local r; r=$(state_get roles); echo "${r:-A B}"; }
+role_mode() { case "$1" in A*) echo snp ;; B*) echo native ;; *) die "unknown role $1" ;; esac; }
+role_experiments() {
+  case "$1" in A|B) echo all ;; ?1) echo 3 ;; ?2) echo 2,5 ;; ?3) echo 1,4,6 ;; *) die "unknown role $1" ;; esac
+}
+split_roles() {  # letter count
+  case "$2" in 1) echo "$1" ;; 3) echo "${1}1 ${1}2 ${1}3" ;; *) die "a platform can be split into 1 or 3 instances" ;; esac
+}
+
+render_user_data() {  # role mode commit max_min epochs parallel out experiments wait_cal
   sed -e "s|__ROLE__|$1|" -e "s|__MODE__|$2|" -e "s|__COMMIT__|$3|" \
       -e "s|__MAX_MIN__|$4|" -e "s|__EPOCHS__|$5|" -e "s|__PARALLEL_MODE__|$6|" \
-      -e "s|__BUNDLE_WAIT_MIN__|60|" -e "s|__COLLECT_GRACE_MIN__|120|" \
+      -e "s|__BUNDLE_WAIT_MIN__|60|" -e "s|__COLLECT_GRACE_MIN__|240|" \
+      -e "s|__EXPERIMENTS__|$8|" -e "s|__WAIT_CAL__|$9|" \
       "$REPO/aws/user_data.sh.tmpl" | tr -d '\r' > "$7"
   grep -q '__[A-Z_]*__' "$7" && die "unrendered placeholder in $7"
   return 0
@@ -93,7 +115,7 @@ render_user_data() {  # role mode commit max_min epochs parallel out
 
 # ---------------------------------------------------------------- launch
 cmd_launch() {
-  local go=0 commit="" max_hours=14 epochs=30 parallel=threads
+  local go=0 commit="" max_hours=14 epochs=30 parallel=threads split_a=1 split_b=1
   while [ $# -gt 0 ]; do
     case "$1" in
       --go) go=1 ;;
@@ -101,11 +123,17 @@ cmd_launch() {
       --max-hours) max_hours="$2"; shift ;;
       --epochs) epochs="$2"; shift ;;
       --parallel) parallel="$2"; shift ;;
+      --split-a) split_a="$2"; shift ;;
+      --split-b) split_b="$2"; shift ;;
       *) die "unknown option $1" ;;
     esac
     shift
   done
-  [ "$go" -eq 1 ] || die "refusing to launch: pass --go to start two c6a.4xlarge instances (billed by the hour; lifetime cap ${max_hours} h)"
+  local roles_a roles_b all n_inst
+  roles_a=$(split_roles A "$split_a") || exit 1
+  roles_b=$(split_roles B "$split_b") || exit 1
+  all="$roles_a $roles_b"; n_inst=$(echo $all | wc -w)
+  [ "$go" -eq 1 ] || die "refusing to launch: pass --go to start $n_inst c6a.4xlarge instances (billed by the hour; lifetime cap ${max_hours} h)"
   [[ "$max_hours" =~ ^[0-9]+$ ]] && [ "$max_hours" -ge 1 ] || die "--max-hours must be a positive integer"
   case "$parallel" in experiments|threads) ;; *) die "--parallel must be experiments or threads" ;; esac
 
@@ -121,7 +149,21 @@ cmd_launch() {
     git -C "$REPO" cat-file -e "$commit:$f" 2>/dev/null || die "commit $commit has no $f"
   done
 
+  # All instances must fit into the On-Demand Standard vCPU quota together
+  # with what is already running.
+  local quota used vcpus
+  vcpus=$(awsr ec2 describe-instance-types --instance-types "$INSTANCE_TYPE" \
+            --query 'InstanceTypes[0].VCpuInfo.DefaultVCpus' --output text)
+  quota=$(awsr service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A \
+            --query 'Quota.Value' --output text) || die "could not read the vCPU quota"
+  used=$(awsr ec2 describe-instances --filters "Name=instance-state-name,Values=pending,running" \
+           --query 'Reservations[].Instances[].[CpuOptions.CoreCount,CpuOptions.ThreadsPerCore]' --output text \
+         | awk '{n += $1 * $2} END {print n + 0}')
+  log "vCPU quota ${quota%.*}, in use $used, needed $(( n_inst * vcpus ))"
+  [ $(( used + n_inst * vcpus )) -le "${quota%.*}" ] || die "not enough vCPU quota for $n_inst instances"
+
   rm -rf "$STATE_DIR"; mkdir -p "$STATE_DIR"
+  state_set roles "$all"
   state_set commit "$commit"
   log "commit $commit; bundling"
   git -C "$REPO" branch -f plosha-full-run "$commit" >/dev/null
@@ -141,14 +183,15 @@ cmd_launch() {
     --cidr "$myip/32" >/dev/null
   log "security group $sg: SSH from $myip/32 only"
 
-  local role mode id cpu
-  for role in A B; do
-    if [ "$role" = A ]; then mode=snp; cpu=(--cpu-options AmdSevSnp=enabled)
-    else mode=native; cpu=(); fi
+  local role mode id cpu wait_cal ids=()
+  for role in $all; do
+    mode=$(role_mode "$role")
+    if [ "$mode" = snp ]; then cpu=(--cpu-options AmdSevSnp=enabled); else cpu=(); fi
+    case "$role" in ?2|?3) wait_cal=1 ;; *) wait_cal=0 ;; esac
     render_user_data "$role" "$mode" "$commit" $(( max_hours * 60 )) "$epochs" "$parallel" \
-      "$STATE_DIR/user_data_$role.sh"
+      "$STATE_DIR/user_data_$role.sh" "$(role_experiments "$role")" "$wait_cal"
     id=$(awsr ec2 run-instances --image-id "$AMI" --instance-type "$INSTANCE_TYPE" \
-           "${cpu[@]}" --key-name "$KEY_NAME" --security-group-ids "$sg" \
+           ${cpu[@]+"${cpu[@]}"} --key-name "$KEY_NAME" --security-group-ids "$sg" \
            --instance-initiated-shutdown-behavior terminate \
            --block-device-mappings 'DeviceName=/dev/sda1,Ebs={VolumeSize=30,VolumeType=gp3,DeleteOnTermination=true}' \
            --user-data "$(fileurl "$STATE_DIR/user_data_$role.sh")" \
@@ -157,17 +200,18 @@ cmd_launch() {
            --query 'Instances[0].InstanceId' --output text) \
       || die "run-instances failed for $role; run: $0 cleanup"
     state_set "id_$role" "$id"
-    log "launched $role ($mode): $id"
+    ids+=("$id")
+    log "launched $role ($mode, experiments $(role_experiments "$role")): $id"
   done
 
-  awsr ec2 wait instance-running --instance-ids "$(state_get id_A)" "$(state_get id_B)"
-  for role in A B; do
+  awsr ec2 wait instance-running --instance-ids "${ids[@]}"
+  for role in $all; do
     state_set "ip_$role" "$(ip_of "$(state_get id_$role)")"
     state_set "launch_$role" "$(awsr ec2 describe-instances --instance-ids "$(state_get id_$role)" \
       --query 'Reservations[0].Instances[0].LaunchTime' --output text)"
   done
 
-  for role in A B; do
+  for role in $all; do
     local ip; ip=$(state_get "ip_$role")
     log "waiting for SSH on $role ($ip)"
     local ok=0
@@ -178,14 +222,39 @@ cmd_launch() {
     log "code bundle delivered to $role"
   done
 
-  cat <<EOF
+  [ "$split_a" -eq 1 ] || share_calibration A
+  [ "$split_b" -eq 1 ] || share_calibration B
 
-Launched. Instance A $(state_get id_A) ($(state_get ip_A)), B $(state_get id_B) ($(state_get ip_B)).
-Both terminate themselves after ${max_hours} h at the latest.
+  echo
+  for role in $all; do echo "Launched $role: $(state_get "id_$role") ($(state_get "ip_$role"))"; done
+  cat <<EOF
+They terminate themselves after ${max_hours} h at the latest.
 Next:  $0 collect     (polls, pulls results, verifies, releases, deletes the SG)
        $0 status      (progress)
        $0 cleanup     (terminate everything now)
 EOF
+}
+
+# The first instance of a split platform measures the calibration; hand the
+# finished file (the benchmark log has moved on to stage 2) to the others.
+share_calibration() {  # letter
+  local p=$1 mode role ip src="$STATE_DIR/calibration_$1.txt" ok=0
+  mode=$(role_mode "$p"); ip=$(state_get "ip_${p}1")
+  log "waiting for the calibration measured on ${p}1"
+  for _ in $(seq 1 180); do
+    if rssh "$ip" 'grep -q "^\[2/4\]" ~/run.log' 2>/dev/null \
+       && rscp "ubuntu@$ip:plosha/schemes/plosha_rmfr/calibration_$mode.txt" "$src" && [ -s "$src" ]; then
+      ok=1; break
+    fi
+    sleep 15
+  done
+  [ "$ok" -eq 1 ] || die "no calibration from ${p}1; run: $0 cleanup"
+  for role in ${p}2 ${p}3; do
+    ip=$(state_get "ip_$role")
+    rscp "$src" "ubuntu@$ip:calibration.in"
+    rssh "$ip" 'touch ~/calibration.ready'
+    log "calibration of ${p}1 delivered to $role"
+  done
 }
 
 # ---------------------------------------------------------------- status
@@ -194,7 +263,7 @@ cmd_status() {
     --query "Reservations[].Instances[].[InstanceId,State.Name,LaunchTime,PublicIpAddress,Tags[?Key=='Name']|[0].Value]" \
     --output table
   local role ip
-  for role in A B; do
+  for role in $(roles); do
     ip=$(state_get "ip_$role"); [ -n "$ip" ] || continue
     echo "--- $role ($ip)"
     rssh "$ip" 'tail -3 ~/STATUS 2>/dev/null; [ -f ~/DONE ] && echo "DONE (exit $(cat ~/EXIT_CODE))"; tail -2 ~/run.log 2>/dev/null' \
@@ -219,29 +288,83 @@ pull_results() {  # role -> 0 when results.tgz is local and intact
   log "$role results pulled (exit code $(cat "$STATE_DIR/results/$role/EXIT_CODE"))"
 }
 
+# Joins the parts of a split platform into one tree, results/A or results/B, as
+# one instance running every experiment would have produced it. Each experiment
+# must come from exactly one part, and all parts must hold the same calibration.
+merge_parts() {  # letter
+  local p=$1 mode part dst src d f code=0 c n=0
+  mode=$(role_mode "$p"); dst="$STATE_DIR/results/$p"
+  rm -rf "$dst" "$dst.tgz"; mkdir -p "$dst/plosha/schemes/plosha_rmfr"
+  for part in ${p}1 ${p}2 ${p}3; do
+    src="$STATE_DIR/results/$part/plosha/schemes/plosha_rmfr"
+    [ -d "$src" ] || { echo "ERROR: no results of $part" >&2; return 1; }
+    c=$(cat "$STATE_DIR/results/$part/EXIT_CODE" 2>/dev/null || echo 99)
+    [ "$c" = 0 ] || code=$c
+    f="calibration_$mode.txt"
+    if [ -f "$dst/plosha/schemes/plosha_rmfr/$f" ]; then
+      cmp -s "$src/$f" "$dst/plosha/schemes/plosha_rmfr/$f" \
+        || { echo "ERROR: $part has another calibration than ${p}1" >&2; return 1; }
+    else
+      cp "$src/$f" "$dst/plosha/schemes/plosha_rmfr/$f" || return 1
+    fi
+    for d in "$src"/exp[1-6]_*; do
+      [ -d "$d" ] || continue
+      [ ! -e "$dst/plosha/schemes/plosha_rmfr/$(basename "$d")" ] \
+        || { echo "ERROR: $(basename "$d") is in more than one part of $p" >&2; return 1; }
+      cp -r "$d" "$dst/plosha/schemes/plosha_rmfr/" || return 1
+    done
+    # The VLEK belongs to the host of the part, so each part keeps its own.
+    if [ "$mode" = snp ]; then
+      mkdir -p "$dst/parts/$part"
+      cp -r "$src/snp_certs" "$dst/parts/$part/" || return 1
+      ls "$src" | grep -E '^exp[1-6]_' | tr '\n' ' ' > "$dst/parts/$part/exp_dirs"
+    fi
+    n=$((n + 1))
+  done
+  echo "$code" > "$dst/EXIT_CODE"
+  tar czf "$dst.tgz" -C "$dst" . || return 1
+  log "merged $n parts into results/$p (exit code $code)"
+}
+
+cmd_merge() {
+  local p
+  for p in A B; do
+    case " $(roles) " in *" ${p}1 "*) merge_parts "$p" || die "merging $p failed" ;; esac
+  done
+}
+
 cmd_collect() {
-  [ -n "$(state_get id_A)" ] || die "no launch state in $STATE_DIR"
-  local got_A=0 got_B=0 role st
-  while [ $got_A -eq 0 ] || [ $got_B -eq 0 ]; do
-    for role in A B; do
-      [ "$(eval echo \$got_$role)" -eq 1 ] && continue
-      st=$(state_of "$(state_get id_$role)")
+  local all role st left ids=()
+  all=$(roles)
+  for role in $all; do
+    [ -n "$(state_get "id_$role")" ] || die "no launch state for $role in $STATE_DIR"
+    ids+=("$(state_get "id_$role")")
+  done
+  # The SEV-SNP instance that verifies stays up until the end; the others are
+  # released as soon as their results are here.
+  local verifier; verifier=$(echo $all | cut -d' ' -f1)
+  while :; do
+    left=""
+    for role in $all; do
+      [ -f "$STATE_DIR/results/$role/EXIT_CODE" ] && continue
+      st=$(state_of "$(state_get "id_$role")")
       case "$st" in
         terminated|shutting-down) die "$role is $st before its results were pulled (lifetime cap or failure); see $0 status" ;;
       esac
       if pull_results "$role"; then
-        eval "got_$role=1"
-        # B is released right away; A stays up to verify both trees.
-        [ "$role" = B ] && rssh "$(state_get ip_B)" 'touch ~/COLLECTED' || true
+        [ "$role" = "$verifier" ] || rssh "$(state_get "ip_$role")" 'touch ~/COLLECTED' || true
+      else
+        left="$left $role"
       fi
     done
-    [ $got_A -eq 1 ] && [ $got_B -eq 1 ] && break
-    log "waiting (A pulled=$got_A, B pulled=$got_B); next poll in ${POLL_SEC}s"
+    [ -n "$left" ] || break
+    log "waiting for$left; next poll in ${POLL_SEC}s"
     sleep "$POLL_SEC"
   done
+  cmd_merge
 
-  local ipA; ipA=$(state_get ip_A)
-  log "verifying on A (snpguest available there)"
+  local ipA; ipA=$(state_get "ip_$verifier")
+  log "verifying on $verifier (snpguest available there)"
   rscp "$STATE_DIR/results/A.tgz" "ubuntu@$ipA:verify_A.tgz"
   rscp "$STATE_DIR/results/B.tgz" "ubuntu@$ipA:verify_B.tgz"
   set +e
@@ -255,8 +378,8 @@ cmd_collect() {
   rssh "$ipA" 'touch ~/COLLECTED' || true
   log "verification exit code $vcode; instances released"
 
-  log "waiting for both instances to terminate"
-  awsr ec2 wait instance-terminated --instance-ids "$(state_get id_A)" "$(state_get id_B)" \
+  log "waiting for all instances to terminate"
+  awsr ec2 wait instance-terminated --instance-ids "${ids[@]}" \
     || log "instances not terminated yet; run $0 cleanup"
   delete_sg
   log "results in $STATE_DIR/results (A/, B/, verify_full_run.log)"
@@ -291,7 +414,8 @@ cmd_cleanup() {
 case "${1:-}" in
   launch) shift; cmd_launch "$@" ;;
   collect) cmd_collect ;;
+  merge) cmd_merge ;;
   status) cmd_status ;;
   cleanup) cmd_cleanup ;;
-  *) sed -n '2,36p' "$0"; exit 1 ;;
+  *) sed -n '2,52p' "$0"; exit 1 ;;
 esac

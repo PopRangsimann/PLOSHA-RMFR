@@ -7,11 +7,13 @@
 exec > >(tee -a /var/log/plosha-userdata.log) 2>&1
 set -u
 
-ROLE="__ROLE__"                  # A (SEV-SNP) or B (native twin)
+ROLE="__ROLE__"                  # A* (SEV-SNP) or B* (native twin)
 MODE="__MODE__"                  # snp or native
 COMMIT="__COMMIT__"              # full commit hash to run
 PARALLEL_MODE="__PARALLEL_MODE__"
 EPOCHS="__EPOCHS__"
+EXPERIMENTS="__EXPERIMENTS__"    # all, or this instance's share, e.g. 2,5
+WAIT_CAL="__WAIT_CAL__"          # 1: use the calibration the orchestrator delivers
 MAX_MIN="__MAX_MIN__"            # hard lifetime cap, minutes
 BUNDLE_WAIT_MIN="__BUNDLE_WAIT_MIN__"
 COLLECT_GRACE_MIN="__COLLECT_GRACE_MIN__"
@@ -53,7 +55,7 @@ finish() {
   exit "$code"
 }
 
-step "boot: role=$ROLE mode=$MODE commit=$COMMIT parallel=$PARALLEL_MODE epochs=$EPOCHS cap=${MAX_MIN}min"
+step "boot: role=$ROLE mode=$MODE commit=$COMMIT parallel=$PARALLEL_MODE epochs=$EPOCHS experiments=$EXPERIMENTS cap=${MAX_MIN}min"
 
 # (b) Dependencies and, on the SEV-SNP instance, snpguest.
 export DEBIAN_FRONTEND=noninteractive
@@ -89,9 +91,19 @@ step "code at $HEAD"
 
 # (d) The benchmark, as the ubuntu user (run_benchmark_snp.sh uses sudo for
 # the root-only /dev/sev-guest under MODE=snp).
+CAL_ENV=()
+if [ "$WAIT_CAL" = 1 ]; then
+  step "waiting up to ${BUNDLE_WAIT_MIN} min for the shared calibration"
+  for _ in $(seq 1 $(( BUNDLE_WAIT_MIN * 6 ))); do
+    [ -f "$H/calibration.ready" ] && break
+    sleep 10
+  done
+  [ -f "$H/calibration.ready" ] || { step "ERROR: no shared calibration arrived"; finish 14; }
+  CAL_ENV=(CALIBRATION_IN="$H/calibration.in")
+fi
 step "running run_benchmark_snp.sh"
-sudo -u ubuntu -H env MODE="$MODE" PARALLEL_MODE="$PARALLEL_MODE" \
-  SNPGUEST="$SNPGUEST" bash -c "cd '$H/plosha' && bash run_benchmark_snp.sh --experiment all --epochs '$EPOCHS'" \
+sudo -u ubuntu -H env MODE="$MODE" PARALLEL_MODE="$PARALLEL_MODE" ${CAL_ENV[@]+"${CAL_ENV[@]}"} \
+  SNPGUEST="$SNPGUEST" bash -c "cd '$H/plosha' && bash run_benchmark_snp.sh --experiment '$EXPERIMENTS' --epochs '$EPOCHS'" \
   > "$H/run.log" 2>&1
 CODE=$?
 chown ubuntu:ubuntu "$H/run.log"

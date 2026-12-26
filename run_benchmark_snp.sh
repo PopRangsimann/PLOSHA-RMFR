@@ -36,6 +36,11 @@
 #                   parallel, each with its own log and cores/N threads.
 #                   threads: one process at a time with all physical cores (a single
 #                   --experiment all process when all six are selected).
+#    CALIBRATION_IN calibration measured by another instance of the same
+#                   instance type and MODE (a run split over several
+#                   instances): used unchanged instead of measuring one. The
+#                   per-run cost-model check still compares it with this
+#                   machine's CPU time. Default: measure here.
 #    SNPGUEST       snpguest binary (default: PATH, then ~/snpguest/...)
 # ==========================================================================
 set -euo pipefail
@@ -74,7 +79,7 @@ THREADS=""
 PASS_ARGS=()   # options forwarded unchanged to every plosha_rmfr process
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,41p' "$0"; exit 0 ;;
     --experiment)
       [ $# -ge 2 ] || { echo "ERROR: --experiment needs a value" >&2; exit 1; }
       for e in ${2//,/ }; do
@@ -160,17 +165,25 @@ done
 
 # Calibration is fixed before evaluation and is per platform (as in
 # run_benchmark.sh): measured here, on this machine (the SNP guest under
-# MODE=snp, the native twin under MODE=native), never copied from another
-# one. Every experiment gets --calibration and stores a byte copy of it in its
+# MODE=snp, the native twin under MODE=native), or, when one run is split over
+# several identical instances, measured by one of them and shared through
+# CALIBRATION_IN, so that every experiment has the same modelled costs. It is
+# never taken from the other MODE. Every experiment gets --calibration and stores a byte copy of it in its
 # signed results manifest. --calibrate measures with LOAD_THREADS busy
 # threads, the same total load as the experiment processes below
 # (CONCURRENT processes x THREADS each), and the file must record it.
 CALIBRATION="$OUT/calibration_$MODE.txt"
 LOAD_THREADS=$(( THREADS * CONCURRENT ))
 "${RUN_AS[@]}" rm -f "$CALIBRATION"
-echo "  calibrating on $(hostname) with $LOAD_THREADS concurrent thread(s) -> $CALIBRATION"
-"${RUN_AS[@]}" "$SRC/plosha_rmfr" --calibrate "$CALIBRATION" --threads "$LOAD_THREADS" > "$LOG_DIR/calibrate.log" 2>&1 \
-  || { echo "ERROR: calibration failed (see $LOG_DIR/calibrate.log)" >&2; exit 1; }
+if [ -n "${CALIBRATION_IN:-}" ]; then
+  [ -s "$CALIBRATION_IN" ] || { echo "ERROR: CALIBRATION_IN=$CALIBRATION_IN is missing or empty" >&2; exit 1; }
+  echo "  shared calibration $CALIBRATION_IN -> $CALIBRATION"
+  "${RUN_AS[@]}" cp "$CALIBRATION_IN" "$CALIBRATION"
+else
+  echo "  calibrating on $(hostname) with $LOAD_THREADS concurrent thread(s) -> $CALIBRATION"
+  "${RUN_AS[@]}" "$SRC/plosha_rmfr" --calibrate "$CALIBRATION" --threads "$LOAD_THREADS" > "$LOG_DIR/calibrate.log" 2>&1 \
+    || { echo "ERROR: calibration failed (see $LOG_DIR/calibrate.log)" >&2; exit 1; }
+fi
 "${RUN_AS[@]}" test -s "$CALIBRATION" || { echo "ERROR: $CALIBRATION not written" >&2; exit 1; }
 CAL_LOAD=$("${RUN_AS[@]}" awk '$1 == "load_threads" {print $2}' "$CALIBRATION")
 [ "$CAL_LOAD" = "$LOAD_THREADS" ] || {

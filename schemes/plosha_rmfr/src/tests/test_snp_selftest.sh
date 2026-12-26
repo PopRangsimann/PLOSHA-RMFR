@@ -396,9 +396,64 @@ if [ -d "$SYN/exp2_scheduling" ] && ! cmp -s "$CAL_NATIVE" "$CAL_SNP"; then
     elif grep -q 'FAIL: B exp2_scheduling/calibration.txt missing or differs' "$WORK/vfr_stale.log"; then
         PASS "experiment calibration.txt != tree calibration -> FAIL [6]"
     else FAIL "stale calibration failed, but not on the per-directory check"; fi
+
+    # A split run: the SEV-SNP parts carry their own host certificates.
+    split_tree() {  # split_tree <root> <exp_dirs of the one part>
+        build_trees "$1"; mkdir -p "$1/A/parts/A1"
+        mv "$1/A/plosha/schemes/plosha_rmfr/snp_certs" "$1/A/parts/A1/"
+        echo "$2" > "$1/A/parts/A1/exp_dirs"
+    }
+    split_tree "$WORK/vfr_split" exp2_scheduling
+    if run_vfr "$WORK/vfr_split" "$WORK/vfr_split.log" && grep -q 'pass: SEV-SNP part A1' "$WORK/vfr_split.log"; then
+        PASS "split A tree with per-part certificates: FULL RUN VERIFIED"
+    else
+        FAIL "split A tree rejected:"; grep 'FAIL' "$WORK/vfr_split.log" >&2
+    fi
+    split_tree "$WORK/vfr_twice" exp2_scheduling; cp -r "$WORK/vfr_twice/A/parts/A1" "$WORK/vfr_twice/A/parts/A2"
+    if run_vfr "$WORK/vfr_twice" "$WORK/vfr_twice.log"; then FAIL "an experiment listed by two parts passed"
+    elif grep -q "FAIL: the SEV-SNP parts cover" "$WORK/vfr_twice.log"; then PASS "an experiment listed by two parts -> FAIL [3]"
+    else FAIL "an experiment listed by two parts failed, but not on the coverage check"; fi
 else
     FAIL "cannot build A/B trees (no synthetic SNP dir, or the two calibrations are identical)"
 fi
+
+# ---------------------------------------------------------
+echo ""
+echo "[6] aws/launch_full_run.sh merge (one run split over three instances per platform)"
+# ---------------------------------------------------------
+LFR="$ROOT_DIR/aws/launch_full_run.sh"
+build_parts() {  # build_parts <state dir>
+    local st=$1 part mode o e
+    mkdir -p "$st"; echo "A1 A2 A3 B1 B2 B3" > "$st/roles"
+    for part in A1 A2 A3 B1 B2 B3; do
+        case "$part" in A*) mode=snp ;; *) mode=native ;; esac
+        o="$st/results/$part/plosha/schemes/plosha_rmfr"; mkdir -p "$o/snp_certs"
+        echo 0 > "$st/results/$part/EXIT_CODE"; echo "costs $mode" > "$o/calibration_$mode.txt"
+        echo "$part" > "$o/snp_certs/vlek.pem"
+        case "$part" in ?1) e="exp3_recovery" ;; ?2) e="exp2_scheduling exp5_communication" ;;
+            *) e="exp1_ablation exp4_granularity exp6_completeness" ;; esac
+        for d in $e; do mkdir -p "$o/$d"; echo "$part" > "$o/$d/results.csv"; done
+    done
+}
+merge_run() { STATE_DIR="$1" bash "$LFR" merge > "$1.log" 2>&1; }
+build_parts "$WORK/m_ok"
+if merge_run "$WORK/m_ok" && [ "$(ls "$WORK/m_ok/results/A/plosha/schemes/plosha_rmfr" | grep -c '^exp')" -eq 6 ] \
+   && [ "$(ls "$WORK/m_ok/results/B/plosha/schemes/plosha_rmfr" | grep -c '^exp')" -eq 6 ] \
+   && [ "$(cat "$WORK/m_ok/results/A/parts/A2/snp_certs/vlek.pem")" = A2 ] && [ "$(cat "$WORK/m_ok/results/A/EXIT_CODE")" = 0 ]; then
+    PASS "three parts per platform merge into complete A and B trees"
+else FAIL "merge of three parts:"; cat "$WORK/m_ok.log" >&2; fi
+build_parts "$WORK/m_cal"; echo other > "$WORK/m_cal/results/A3/plosha/schemes/plosha_rmfr/calibration_snp.txt"
+if merge_run "$WORK/m_cal"; then FAIL "parts with different calibrations merged"
+elif grep -q "A3 has another calibration" "$WORK/m_cal.log"; then PASS "parts with different calibrations are refused"
+else FAIL "different calibrations refused for another reason"; fi
+build_parts "$WORK/m_dup"; mkdir "$WORK/m_dup/results/B2/plosha/schemes/plosha_rmfr/exp3_recovery"
+if merge_run "$WORK/m_dup"; then FAIL "an experiment in two parts merged"
+elif grep -q "exp3_recovery is in more than one part" "$WORK/m_dup.log"; then PASS "an experiment in two parts is refused"
+else FAIL "duplicate experiment refused for another reason"; fi
+build_parts "$WORK/m_exit"; echo 1 > "$WORK/m_exit/results/A2/EXIT_CODE"
+if merge_run "$WORK/m_exit" && [ "$(cat "$WORK/m_exit/results/A/EXIT_CODE")" = 1 ]; then
+    PASS "a failed part makes the merged exit code nonzero"
+else FAIL "the exit code of a failed part was lost"; fi
 
 echo ""
 if [ "$FAILURES" -eq 0 ]; then echo "ALL PASSED"; exit 0; fi
