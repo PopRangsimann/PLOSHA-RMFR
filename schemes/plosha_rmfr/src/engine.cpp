@@ -1574,6 +1574,22 @@ struct Simulation::Impl {
             std::max<int64_t>(audit.max_activations_per_domain_epoch, de.activations);
     }
 
+    // V_exec (tex 1999-2003) is the fraction of a node's own assigned report
+    // contributions that it registers. When slot k changes writer, the new
+    // writer is assigned the contributions still missing, not those the
+    // previous writer registered. The previous writer, if it is up, is no
+    // longer assigned the missing ones, except those already due at a
+    // checkpoint: it did fail to deliver these.
+    void moveScope(DE& de, int k, int to) {
+        const int from = de.writer[k];
+        if (from == to) return;
+        int64_t missing = 0;
+        for (uint32_t idx : de.E[k]) missing += !de.reg_flag[idx];
+        nodes[to].ep_assigned[de.e] += missing;
+        const double cp_due = cfg.dmc ? de.slotEnd(k) + T_CP_S : de.t_end + T_CP_S;
+        if (nodes[from].alive && now < cp_due) nodes[from].ep_assigned[de.e] -= missing;
+    }
+
     // Active delegation: future micro-slots of de move to cand (DSP).
     // guarded = the caller already passed allowNonEmergency.
     bool delegateActive(DE& de, int cand, bool guarded = false) {
@@ -1591,10 +1607,10 @@ struct Simulation::Impl {
         A(de.e).add("migrations", 1);
         de.rc_target = cand;
         for (int k : future) {
+            moveScope(de, k, cand);
             de.writer[k] = cand;
             de.writer_inc[k] = views[cand].inc;
             de.writer_changed[k] = 1;
-            nodes[cand].ep_assigned[de.e] += static_cast<int64_t>(de.E[k].size());
         }
         de.scope_nodes.insert(cand);
         sendDsp(de, cand, future);
@@ -2051,10 +2067,10 @@ struct Simulation::Impl {
         const int own = de.owner;
         if (!ownerLive(de)) return;  // handled by failover
         for (int k : slots) {
+            moveScope(de, k, own);
             de.writer[k] = own;
             de.writer_inc[k] = de.owner_inc;
             de.writer_changed[k] = 1;
-            nodes[own].ep_assigned[de.e] += static_cast<int64_t>(de.E[k].size());
         }
         transferSlots(de, slots, own, nullptr);
     }
@@ -2095,10 +2111,10 @@ struct Simulation::Impl {
             }
             x->owner_inc = views[cand].inc;
             for (int k : slots) {
+                moveScope(*x, k, cand);
                 x->writer[k] = cand;
                 x->writer_inc[k] = views[cand].inc;
                 x->writer_changed[k] = 1;
-                nodes[cand].ep_assigned[x->e] += static_cast<int64_t>(x->E[k].size());
             }
             A(x->e).add("failovers", 1);
             A(x->e).add("migrations", 1);
@@ -2593,6 +2609,7 @@ struct Simulation::Impl {
                 v.rel = reliabilityUpdate(v.rel, true, 0.0, wr);
             } else if (nd.ep_assigned[e] > 0) {
                 const double vx = std::min(1.0, static_cast<double>(nd.ep_registered[e]) / nd.ep_assigned[e]);
+                audit.min_live_exec_fraction = std::min(audit.min_live_exec_fraction, vx);
                 v.rel = reliabilityUpdate(v.rel, false, vx, wr);
             }
         }

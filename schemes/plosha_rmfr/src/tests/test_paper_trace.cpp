@@ -546,6 +546,8 @@ int main() {
         {"1714-1730", "eligible candidate set"},
         {"1732-1742", "Each candidate is evaluated"},
         {"1944-1946", "retransmit missing report envelopes"},
+        {"1999-2003", "assigned report contributions"},
+        {"1999-2026", "assigned report contributions"},
         {"2006-2024", "observed node outage"},
         {"2118-2227", "Performance Evaluation"},
         {"2122-2129", "Score_i(t)="},

@@ -425,7 +425,7 @@ int main() {
         // route reach a live node that is no longer the slot's writer. It
         // rejects them (AuthorizedWriter) and they are explained by the
         // reassignment, not by a crash. Three outages per epoch at 25% over
-        // four epochs with seed 1, on nodes at 0.5x speed, produce such
+        // four epochs with seed 37, on nodes at 0.5x speed, produce such
         // rejections under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
@@ -434,7 +434,7 @@ int main() {
         c.failures_per_epoch = 3;
         c.failure_fraction = 0.25;
         c.speed_multiplier = 0.5;
-        Result r = run(c, ctx, 1);
+        Result r = run(c, ctx, 37);
         ASSERT(r.audit.unauthorized_reassigned > 0,
                "reports rejected at a live node whose slot was reassigned (" << r.audit.unauthorized_reassigned << ")");
         ASSERT_EQ(r.audit.unauthorized_unexplained, 0,
@@ -450,7 +450,7 @@ int main() {
         // slot, yet the reports are missing and due: U_due = E_due \ R (tex
         // 1540-1548) must include them in the failover's retransmission batch
         // (counted as lost_outside_moved). Four outages per epoch at 50% with
-        // seed 39, on nodes at 0.5x speed, produce such reports under the
+        // seed 7, on nodes at 0.5x speed, produce such reports under the
         // reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
@@ -459,7 +459,7 @@ int main() {
         c.failures_per_epoch = 4;
         c.failure_fraction = 0.5;
         c.speed_multiplier = 0.5;
-        Result r = run(c, ctx, 39);
+        Result r = run(c, ctx, 7);
         const int64_t outside = r.audit.lost_outside_moved, not_resent = r.audit.lost_not_resent,
                       delegations = r.audit.delegations_active, failovers = r.audit.failovers;
         ASSERT(delegations > 0 && failovers > 0, "delegations (" << delegations << ") and failovers (" << failovers << ") exercised");
@@ -552,6 +552,31 @@ int main() {
         Result b = run(c, ctx, 23);
         ASSERT(b.audit.max_backups_per_node >= 1 && b.audit.max_backups_per_node <= 2,
                "[BACKUP] replicas spread over the nodes (at most " << b.audit.max_backups_per_node << " per node)");
+    }
+
+    TEST_SECTION("V_exec counts a node's own assigned contributions (tex 1999-2026)");
+    {
+        // Light load, no crash, low initial reliability: owners delegate micro-slots
+        // and every report is registered, so no node failed any report that
+        // was its own, whoever wrote the slot in the end.
+        RunConfig c = small(6);
+        c.initial_reliability = 0.5;
+        Result r = run(c, ctx, 31);
+        ASSERT(r.audit.delegations_active > 0,
+               "micro-slots delegated by live owners (" << r.audit.delegations_active << ")");
+        ASSERT_NEAR(minOf(r, "v_rec"), 1.0, 1e-12, "every report registered (delegation, no crash)");
+        ASSERT_NEAR(r.audit.min_live_exec_fraction, 1.0, 1e-12,
+                    "[VEXEC] handed-over micro-slots are not charged to the previous writer");
+        // With crashes, a replacement restores checkpoints that the failed
+        // node registered. They are not contributions the replacement missed.
+        c.initial_reliability = 1.0;
+        c.failures_per_epoch = 1;
+        c.failure_fraction = 0.5;
+        Result q = run(c, ctx, 31);
+        ASSERT(q.audit.failovers > 0, "failovers exercised (" << q.audit.failovers << ")");
+        ASSERT_NEAR(minOf(q, "v_rec"), 1.0, 1e-12, "every report registered (failover)");
+        ASSERT_NEAR(q.audit.min_live_exec_fraction, 1.0, 1e-12,
+                    "[VEXEC] restored checkpoints are not charged to the replacement");
     }
 
     TEST_SECTION("Delegation under burst and degraded nodes");
