@@ -1898,7 +1898,7 @@ and atomically updates
 The transition revokes previous-generation
 writer authorizations and fences subsequent
 stale checkpoint updates. Previously registered
-checkpoints remain valid reconstruction inputs.
+checkpoints remain valid reconstruction inputs. If the registered node $F_i$ lost domain $i$ through an outage, the domain returns to $F_i$ at the first epoch boundary at which $F_i$ is available and attested again, using the same transition with $F_i$ in place of $F_i^{*}$ and a fresh domain key. A domain moved away from an available node stays with its new owner. Every compared scheme uses the same rule.
 
 The KRM reconstructs the failover state
 directly from $\mathcal I_{rec}$:
@@ -3923,7 +3923,7 @@ The partitioning cost coefficients are
 calibrated using separate development traces
 and measured computation, communication,
 storage, and reconstruction costs.
-All parameters were fixed before test evaluation, except the fog speed: it was changed from host core $/1000$ to $/500$ after a preliminary full run showed the slowest fog nodes overloaded even without failures. Every scheme uses the same value.
+All parameters were fixed before test evaluation, except the fog speed: it was changed from host core $/1000$ to $/500$ after a preliminary full run showed the slowest fog nodes overloaded even without failures. Every scheme uses the same value. The rule that returns a domain to its registered node after an outage was also added after preliminary full runs.
 
 \textit{Statistical Analysis.}
 Each configuration uses 30 independent runs

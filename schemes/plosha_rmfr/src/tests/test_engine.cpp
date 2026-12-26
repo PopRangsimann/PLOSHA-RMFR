@@ -425,7 +425,7 @@ int main() {
         // route reach a live node that is no longer the slot's writer. It
         // rejects them (AuthorizedWriter) and they are explained by the
         // reassignment, not by a crash. Three outages per epoch at 25% over
-        // four epochs with seed 37, on nodes at 0.5x speed, produce such
+        // four epochs with seed 61, on nodes at 0.5x speed, produce such
         // rejections under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
@@ -434,7 +434,7 @@ int main() {
         c.failures_per_epoch = 3;
         c.failure_fraction = 0.25;
         c.speed_multiplier = 0.5;
-        Result r = run(c, ctx, 37);
+        Result r = run(c, ctx, 61);
         ASSERT(r.audit.unauthorized_reassigned > 0,
                "reports rejected at a live node whose slot was reassigned (" << r.audit.unauthorized_reassigned << ")");
         ASSERT_EQ(r.audit.unauthorized_unexplained, 0,
@@ -474,7 +474,7 @@ int main() {
         // takes those slots over with the rest; the delegation credential,
         // issued under the old generation, is refused if it still arrives,
         // and returns nothing. Four outages per epoch at 25% over four epochs
-        // with seed 54, on nodes at 0.2x speed so that credentials wait behind
+        // with seed 102, on nodes at 0.2x speed so that credentials wait behind
         // reports, hits this under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
@@ -483,7 +483,7 @@ int main() {
         c.failures_per_epoch = 4;
         c.failure_fraction = 0.25;
         c.speed_multiplier = 0.2;
-        Result r = run(c, ctx, 54);
+        Result r = run(c, ctx, 102);
         ASSERT(r.audit.failover_inflight_slots > 0,
                "in-flight delegated slots taken over at failover (" << r.audit.failover_inflight_slots << ")");
         ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (in-flight delegation)");
@@ -497,7 +497,7 @@ int main() {
         // A node that restarts re-attests as a new enclave without the state
         // it held: domain-epochs still in their recovery window that it owned
         // are reassessed (failover), and slots it wrote go back to the owner.
-        // Four outages per epoch at 25% over four epochs with seed 56, on nodes
+        // Four outages per epoch at 25% over four epochs with seed 7, on nodes
         // at 0.2x speed, hits all three under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
@@ -506,7 +506,7 @@ int main() {
         c.failures_per_epoch = 4;
         c.failure_fraction = 0.25;
         c.speed_multiplier = 0.2;
-        Result r = run(c, ctx, 56);
+        Result r = run(c, ctx, 7);
         ASSERT(r.audit.recovery_terminated > 0,
                "recovery operation terminated when its target failed (" << r.audit.recovery_terminated << ")");
         ASSERT(r.audit.restart_revoked_owner > 0,
@@ -531,6 +531,9 @@ int main() {
         Result r = run(c, ctx, 23);
         ASSERT(r.audit.failovers >= 6, "several domains fail over (" << r.audit.failovers << ")");
         ASSERT_EQ(r.audit.max_domains_taken_over, 1, "[RESERVE] a replacement takes over one domain per epoch");
+        ASSERT(r.audit.failbacks > 0, "domains return to restarted nodes (" << r.audit.failbacks << ")");
+        ASSERT_EQ(r.audit.max_domains_owned_at_start, 1,
+                  "[FAILBACK] every epoch starts with one domain per available node");
         // A mid-epoch crash falls exactly on the previous epoch's recovery
         // deadline. That epoch's state is frozen: it is not an outage with
         // zero recovery time. Ref. [24] never recovers lost reports, so its
@@ -628,8 +631,18 @@ int main() {
                "[REC-CRED] replacements verified RC and FSM (" << a.recovery_creds_verified << " for " << a.failovers << " failovers)");
         ASSERT_EQ(a.commitments_verified, a.domain_epochs, "[CMT] cloud verified one commitment per domain-epoch");
         ASSERT_EQ(a.key_rotations_forced, 0, "[KEYUSE] no key reaches half the AEAD limit in a run");
-        ASSERT(a.failovers > 0 && a.generation_changes == a.failovers,
-               "[OWNER] ownership generation changes only by failover (" << a.generation_changes << " for " << a.failovers << ")");
+        ASSERT(a.failovers > 0 && a.generation_changes == a.failovers + a.failbacks,
+               "[OWNER] one ownership generation per failover or return (" << a.generation_changes << " for " << a.failovers
+                   << " + " << a.failbacks << ")");
+        // Overloaded nodes, no outage: a domain that fails over away from a
+        // node that is still available must not go back to it.
+        c.num_epochs = 6;
+        c.failures_per_epoch = 0;
+        c.speed_multiplier = 0.2;
+        Result o = run(c, ctx, 1);
+        ASSERT(o.audit.failovers > 0 && o.audit.moves_kept > 0 && o.audit.failbacks == 0,
+               "[FAILBACK] domains moved away from an available node stay (" << o.audit.moves_kept << " epoch starts, "
+                   << o.audit.failbacks << " returns)");
     }
 
     TEST_SECTION("External baselines inside the common engine");

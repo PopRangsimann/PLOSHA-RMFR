@@ -44,7 +44,7 @@ Each fix has one version of the behaviour (the tex's), a hard check that fails o
 | EXP5-TRADE | 4363-4366 | stats.py writes exp5_tradeoff.csv (extra checkpoint bytes vs reconstruction bytes avoided, paired, 95% CI). | T15 on synthetic data with known answer |
 | FIG-5 | 4380-4383 | Panel (d): storage and registration latency on two stacked axes. | T15 renders the panel and reads the plotted values |
 | PAR-TABLE, DIS-* | 3889-3921 | Table tab:experimental-parameters added to the tex (it was cited at 3883 but missing; LaTeX printed "??"). | T14 parses the table and compares all 20 rows with the code |
-| ADD-1 | 1891-1901 | Ownership changes only through failover; the domain no longer returns to its home node at the next epoch. | Every run's audit: sum of ownership generations = failovers; T4 [OWNER]; planted: home return reinserted |
+| ADD-1 | 1891-1901 | Ownership changes through failover. Since 2026-12-26 the paper also returns a domain to its registered node after an outage of that node; a domain moved off an overloaded node stays. | Every run's audit: sum of ownership generations = failovers + returns; T4 [OWNER], [FAILBACK]; planted: no return, return to an overloaded node, return without a new generation |
 
 Inserting the table moved every tex line after 3888 by 33; all `tex N` citations in code and matrix were shifted and
 T14 pins each one to its text. The tex compiles with the table (pdflatex, TeX Live 2023); it reports one existing

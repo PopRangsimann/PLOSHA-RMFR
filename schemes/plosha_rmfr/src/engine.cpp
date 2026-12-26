@@ -285,6 +285,7 @@ struct View {         // KRM's view of a node
 
 struct Domain {
     int home = 0, owner = 0;
+    bool left_by_outage = false;  // its registered node lost it through an outage
     uint32_t gen_counter = 0, kv = 0;
     std::map<uint32_t, Bytes> keys;
     std::vector<Bytes> auth_keys;
@@ -795,10 +796,25 @@ struct Simulation::Impl {
         taken_over.assign(nodes.size(), {});
         const int R = reportsPerSensor(e);
         des[e].resize(domains.size());
+        std::vector<int64_t> owned(nodes.size(), 0);
         for (size_t i = 0; i < domains.size(); ++i) {
             Domain& d = domains[i];
-            // Ownership changes only through failover (tex 1891-1901): a
-            // domain stays with its failover target in later epochs.
+            // Within an epoch, ownership changes only through failover (tex
+            // 1891-1901). At the epoch boundary a domain that left its
+            // registered node because of an outage returns once that node
+            // is available and attested again: new generation, fresh key.
+            // Otherwise domains accumulate on the nodes that survived
+            // earlier outages. A domain that left an overloaded node stays.
+            if (d.owner != d.home && d.left_by_outage && views[d.home].available && views[d.home].attested) {
+                d.owner = d.home;
+                d.gen_counter++;
+                d.rotate = true;
+                audit.failbacks++;
+            } else if (d.owner != d.home && views[d.home].available) {
+                audit.moves_kept++;
+            }
+            audit.max_domains_owned_at_start =
+                std::max<int64_t>(audit.max_domains_owned_at_start, ++owned[d.owner]);
             if (d.rotate) {
                 d.kv++;
                 d.keys[d.kv] = randomBytes(32);
@@ -2083,6 +2099,7 @@ struct Simulation::Impl {
         // the domain are assessed, guarded and failed over on their own.
         std::vector<DE*> affected = {&de};
         d.gen_counter++;
+        if (d.owner == old && old == d.home) d.left_by_outage = !views[old].available;
         if (d.owner == old) d.owner = cand;
         taken_over[cand].insert(de.i);
         audit.max_domains_taken_over =
