@@ -115,7 +115,7 @@ for entry in "${MUTATIONS[@]}"; do
         tail -5 "$WORK/run.log" >&2
     elif [ -z "$expect" ]; then
         FAIL "no expected assertion listed for: $name"
-    elif ! grep -F 'FAIL [' "$WORK/run.log" | grep -qF -- "$expect"; then
+    elif ! grep -F 'FAIL [' "$WORK/run.log" | grep -F -- "$expect" >/dev/null; then
         FAIL "$test failed, but not through \"$expect\": $name"
         grep -F 'FAIL [' "$WORK/run.log" | head -3 >&2
     else
