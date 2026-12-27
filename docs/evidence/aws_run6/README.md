@@ -1,6 +1,6 @@
 # Full AWS SEV-SNP run (run 6, commit c2d0da2)
 
-The figures in `References/figures/Exp1.pdf` ... `Exp6.pdf` and the statistics here come from one full benchmark run on AWS. Every experiment, Exp1-6, ran with 30 independent runs per point.
+The statistics here come from one full benchmark run on AWS. It is superseded by run 8 (`docs/evidence/aws_run8/`), which the current figures in `References/figures/` use. Every experiment, Exp1-6, ran with 30 independent runs per point.
 
 | | Machine A | Machine B |
 |---|---|---|

@@ -3803,11 +3803,11 @@ behavior.
 \subsubsection{Experimental Setup}
 
 \textit{Testbed and Implementation.}
-The experimental platform is an Amazon EC2
-\texttt{c6a.4xlarge} instance (AMD EPYC~7R13
-``Milan'', 16~vCPUs, 32\,GB RAM) running
-Ubuntu 24.04~LTS as an AMD SEV-SNP confidential
-virtual machine~\cite{ref43} at VMPL0.
+The experimental platform consists of three identical
+Amazon EC2 \texttt{c6a.4xlarge} instances (AMD EPYC~7R13
+``Milan'', 16~vCPUs, 32\,GB RAM each) running
+Ubuntu 24.04~LTS as AMD SEV-SNP confidential
+virtual machines~\cite{ref43} at VMPL0. The six experiments are divided among them, and all three use the operation costs measured on one of them.
 
 The prototype is implemented in C++17 with
 OpenSSL providing AES-256-GCM encryption,
@@ -3831,8 +3831,8 @@ VLEK$\rightarrow$ASVK$\rightarrow$ARK certificate
 chain. Under this threat model the guest
 operating system lies inside the trusted computing
 base, whereas the hypervisor and the cloud host
-do not. A \texttt{c6a.4xlarge} instance of the
-same type without SEV-SNP serves as the native
+do not. Three \texttt{c6a.4xlarge} instances
+without SEV-SNP, set up in the same way, serve as the native
 reference.
 
 DMC maintains signed micro-slot checkpoints in
