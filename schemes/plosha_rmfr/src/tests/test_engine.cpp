@@ -425,7 +425,7 @@ int main() {
         // route reach a live node that is no longer the slot's writer. It
         // rejects them (AuthorizedWriter) and they are explained by the
         // reassignment, not by a crash. Three outages per epoch at 25% over
-        // four epochs with seed 61, on nodes at 0.5x speed, produce such
+        // four epochs with m = 8 and seed 4, on nodes at 0.5x speed, produce such
         // rejections under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
@@ -434,7 +434,9 @@ int main() {
         c.failures_per_epoch = 3;
         c.failure_fraction = 0.25;
         c.speed_multiplier = 0.5;
-        Result r = run(c, ctx, 61);
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = 8;
+        Result r = run(c, ctx, 4);
         ASSERT(r.audit.unauthorized_reassigned > 0,
                "reports rejected at a live node whose slot was reassigned (" << r.audit.unauthorized_reassigned << ")");
         ASSERT_EQ(r.audit.unauthorized_unexplained, 0,
@@ -450,7 +452,7 @@ int main() {
         // slot, yet the reports are missing and due: U_due = E_due \ R (tex
         // 1540-1548) must include them in the failover's retransmission batch
         // (counted as lost_outside_moved). Four outages per epoch at 50% with
-        // seed 7, on nodes at 0.5x speed, produce such reports under the
+        // m = 8 and seed 20, on nodes at 0.5x speed, produce such reports under the
         // reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
@@ -459,7 +461,9 @@ int main() {
         c.failures_per_epoch = 4;
         c.failure_fraction = 0.5;
         c.speed_multiplier = 0.5;
-        Result r = run(c, ctx, 7);
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = 8;
+        Result r = run(c, ctx, 20);
         const int64_t outside = r.audit.lost_outside_moved, not_resent = r.audit.lost_not_resent,
                       delegations = r.audit.delegations_active, failovers = r.audit.failovers;
         ASSERT(delegations > 0 && failovers > 0, "delegations (" << delegations << ") and failovers (" << failovers << ") exercised");
@@ -474,7 +478,7 @@ int main() {
         // takes those slots over with the rest; the delegation credential,
         // issued under the old generation, is refused if it still arrives,
         // and returns nothing. Four outages per epoch at 25% over four epochs
-        // with seed 102, on nodes at 0.2x speed so that credentials wait behind
+        // with m = 4 and seed 3, on nodes at 0.25x speed so that credentials wait behind
         // reports, hits this under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
@@ -482,8 +486,10 @@ int main() {
         c.num_epochs = 4;
         c.failures_per_epoch = 4;
         c.failure_fraction = 0.25;
-        c.speed_multiplier = 0.2;
-        Result r = run(c, ctx, 102);
+        c.speed_multiplier = 0.25;
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = 4;
+        Result r = run(c, ctx, 3);
         ASSERT(r.audit.failover_inflight_slots > 0,
                "in-flight delegated slots taken over at failover (" << r.audit.failover_inflight_slots << ")");
         ASSERT_EQ(r.audit.lost_not_resent, 0, "every report lost at a crashed writer was resent (in-flight delegation)");
@@ -497,7 +503,7 @@ int main() {
         // A node that restarts re-attests as a new enclave without the state
         // it held: domain-epochs still in their recovery window that it owned
         // are reassessed (failover), and slots it wrote go back to the owner.
-        // Four outages per epoch at 25% over four epochs with seed 7, on nodes
+        // Four outages per epoch at 25% over four epochs with m = 8 and seed 1, on nodes
         // at 0.2x speed, hits all three under the reference calibration.
         RunConfig c;
         c.num_sensors = 1000;
@@ -506,7 +512,9 @@ int main() {
         c.failures_per_epoch = 4;
         c.failure_fraction = 0.25;
         c.speed_multiplier = 0.2;
-        Result r = run(c, ctx, 7);
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = 8;
+        Result r = run(c, ctx, 1);
         ASSERT(r.audit.recovery_terminated > 0,
                "recovery operation terminated when its target failed (" << r.audit.recovery_terminated << ")");
         ASSERT(r.audit.restart_revoked_owner > 0,
@@ -610,6 +618,22 @@ int main() {
                                                                             << " of " << r.audit.delegation_credentials_issued << ")");
     }
 
+    TEST_SECTION("Checkpoints are served before waiting reports (tex 1387)");
+    {
+        // Slow nodes under a burst: reports wait when the slots close.
+        RunConfig c = small(4);
+        c.speed_multiplier = 0.4;
+        c.burst_from_epoch = 1;
+        c.burst_multiplier = 1.5;
+        c.slot_policy = SlotPolicy::Fixed;
+        c.fixed_m = 8;
+        Result r = run(c, ctx, 3);
+        ASSERT(r.audit.checkpoints_registered > 0, "[CP-PRIO] checkpoints registered under load");
+        ASSERT_EQ(r.audit.max_jobs_before_checkpoint, 0, "[CP-PRIO] no waiting report is served before a checkpoint");
+        ASSERT_EQ(r.audit.slots_closed_early, 0, "[CP-PRIO] a slot closes only after the reports queued before it");
+        ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "[CP-PRIO] sums stay exact");
+    }
+
     TEST_SECTION("Paper protocol checks inside the engine");
     {
         // Two outages per epoch: status reports, assessment scope, manifests,
@@ -620,7 +644,7 @@ int main() {
         c.failures_per_epoch = 2;
         c.failure_fraction = 0.5;
         c.speed_multiplier = 0.5;  // enough load for owners to turn critical
-        Result r = run(c, ctx, 7);
+        Result r = run(c, ctx, 4);
         const RunAudit& a = r.audit;
         ASSERT(a.status_accepted > 0 && a.status_rejected_replay == 0 && a.status_rejected_range == 0,
                "[SR] KRM accepted signed status reports, none replayed or out of range (" << a.status_accepted << ")");
@@ -639,7 +663,7 @@ int main() {
         c.num_epochs = 6;
         c.failures_per_epoch = 0;
         c.speed_multiplier = 0.2;
-        Result o = run(c, ctx, 1);
+        Result o = run(c, ctx, 3);
         ASSERT(o.audit.failovers > 0 && o.audit.moves_kept > 0 && o.audit.failbacks == 0,
                "[FAILBACK] domains moved away from an available node stay (" << o.audit.moves_kept << " epoch starts, "
                    << o.audit.failbacks << " returns)");

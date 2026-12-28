@@ -131,6 +131,8 @@ struct RunAudit {
     int64_t auth_failures = 0;
     int64_t stale_checkpoints_rejected = 0;
     int64_t checkpoints_registered = 0;
+    int64_t max_jobs_before_checkpoint = 0;  // most queued jobs served while a checkpoint job waited
+    int64_t slots_closed_early = 0;          // slots closed before a report queued ahead of the close was served
     int64_t failovers = 0;
     int64_t micro_recoveries = 0;
     int64_t delegations_active = 0;

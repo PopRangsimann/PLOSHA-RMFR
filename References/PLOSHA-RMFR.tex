@@ -1384,7 +1384,7 @@ generates
 \bigl(H(CP_{i,e,k})\bigr).
 \end{equation}
 
-The signed checkpoint is persisted in durable
+A closed slot's checkpoint is served before the reports still waiting at its writer. The signed checkpoint is persisted in durable
 cloud storage independently of the producing
 fog node. Upon receiving authenticated storage
 confirmation, the KRM verifies checkpoint
@@ -3923,7 +3923,7 @@ The partitioning cost coefficients are
 calibrated using separate development traces
 and measured computation, communication,
 storage, and reconstruction costs.
-All parameters were fixed before test evaluation, except the fog speed: it was changed from host core $/1000$ to $/500$ after a preliminary full run showed the slowest fog nodes overloaded even without failures. Every scheme uses the same value. The rule that returns a domain to its registered node after an outage was also added after preliminary full runs.
+All parameters were fixed before test evaluation, except the fog speed: it was changed from host core $/1000$ to $/500$ after a preliminary full run showed the slowest fog nodes overloaded even without failures. Every scheme uses the same value. The rule that returns a domain to its registered node after an outage was also added after preliminary full runs. After a later full run, checkpoints were given priority over waiting reports.
 
 \textit{Statistical Analysis.}
 Each configuration uses 30 independent runs

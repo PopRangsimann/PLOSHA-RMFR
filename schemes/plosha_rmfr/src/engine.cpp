@@ -117,7 +117,10 @@ using Work = std::function<Done()>;
 
 struct Server {
     std::deque<std::pair<double, Work>> q;
+    std::deque<std::pair<double, Work>> prio;  // checkpoint jobs, served before q
     bool busy = false;
+    int64_t q_enqueued = 0, q_started = 0;     // jobs that entered / left q
+    size_t waiting() const { return q.size() + prio.size(); }
 };
 
 struct Event {
@@ -386,25 +389,32 @@ struct Simulation::Impl {
 
     // Enqueue work on a FIFO server. Work runs (real crypto) when service
     // starts; its completion callback fires after the scaled service time.
-    void enqueue(int who, int e, Work w) {
+    // Priority work (checkpoints) is served before the FIFO queue, in its own
+    // arrival order; the job in service is never interrupted.
+    void enqueue(int who, int e, Work w, bool priority = false) {
         if (who >= 0 && !nodes[who].alive) return;
         Server& s = server(who);
-        s.q.emplace_back(now, [this, who, e, w = std::move(w)]() {
+        (priority ? s.prio : s.q).emplace_back(now, [this, who, e, w = std::move(w)]() {
             Done d = w();
             cpu(who, e, d.cpu_ms);
             return d;
         });
+        if (!priority) s.q_enqueued++;
         if (!s.busy) startNext(who);
     }
     void startNext(int who) {
         Server& s = server(who);
-        if (s.busy || s.q.empty()) return;
+        if (s.busy || s.waiting() == 0) return;
         if (who >= 0 && !nodes[who].alive) {
             s.q.clear();
+            s.prio.clear();
             return;
         }
-        auto job = std::move(s.q.front());
-        s.q.pop_front();
+        const bool priority = !s.prio.empty();
+        auto& queue = priority ? s.prio : s.q;
+        auto job = std::move(queue.front());
+        queue.pop_front();
+        if (!priority) s.q_started++;
         s.busy = true;
         Done d = job.second();
         const double rate = who >= 0 ? FOG_SPEED_SCALE * nodes[who].speed : 1.0;
@@ -421,7 +431,7 @@ struct Simulation::Impl {
             startNext(who);
         });
     }
-    size_t queueLen(int who) { Server& s = server(who); return s.q.size() + (s.busy ? 1 : 0); }
+    size_t queueLen(int who) { Server& s = server(who); return s.waiting() + (s.busy ? 1 : 0); }
 
     // Serialized fog uplink (bandwidth contention) to the cloud.
     double uplinkArrival(int node, size_t bytes) {
@@ -1232,7 +1242,11 @@ struct Simulation::Impl {
             if (!nodes[j].alive) continue;
             DE* dp = &de;
             std::vector<int> l = list;
-            enqueue(j, de.e, [this, dp, j, l]() -> Done {
+            // The closing job itself stays in FIFO order, so the checkpoint
+            // covers every report that was queued before the slot closed.
+            const int64_t before = server(j).q_enqueued;
+            enqueue(j, de.e, [this, dp, j, l, before]() -> Done {
+                if (server(j).q_started < before) audit.slots_closed_early++;
                 if (dp->finalized) return {};
                 LocalDE& L = localDE(j, *dp);
                 for (int k : l) {
@@ -1248,8 +1262,11 @@ struct Simulation::Impl {
     void checkpoint(DE& de, int j, std::vector<int> ks) {
         if (de.finalized || ks.empty()) return;
         DE* dp = &de;
-        enqueue(j, de.e, [this, dp, j, ks]() -> Done {
+        const int64_t started = server(j).q_started;
+        enqueue(j, de.e, [this, dp, j, ks, started]() -> Done {
             DE& de = *dp;
+            audit.max_jobs_before_checkpoint =
+                std::max(audit.max_jobs_before_checkpoint, server(j).q_started - started);
             if (de.finalized) return {};
             Node& n = nodes[j];
             LocalDE& L = localDE(j, de);
@@ -1307,7 +1324,7 @@ struct Simulation::Impl {
                 const double arr = uplinkArrival(j, sz);
                 at(arr, [this, dp, m]() { cloudStore(*dp, m); });
             }};
-        });
+        }, /*priority=*/true);
     }
 
     void cloudStore(DE& de, std::shared_ptr<CpMsg> m) {

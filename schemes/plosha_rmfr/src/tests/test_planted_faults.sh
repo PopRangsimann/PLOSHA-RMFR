@@ -79,6 +79,8 @@ MUTATIONS=(
 "delegation traffic counted as coordination|engine.cpp|s/static constexpr const char\* kDelegationParent = \"b_rec\";/static constexpr const char* kDelegationParent = \"b_coord\";/|test_engine|delegation traffic is part of B_rec"
 "baseline inference not charged to the clock|engine.cpp|s/return \{ms, \[this, dp, cand, t_enq, ms\]\(\) \{/return {0.0, [this, dp, cand, t_enq, ms]() {/|test_paper_trace|every decision's CPU time is charged to the simulated clock"
 "operation count underflow not refused|crypto.cpp|s/throw std::logic_error\(\"operation count difference would be negative\"\);/(void)0;/|test_crypto|negative operation count difference refused"
+"checkpoints wait behind reports|engine.cpp|s/\}, \/\*priority=\*\/true\);/}, false);/|test_engine|[CP-PRIO] no waiting report is served before a checkpoint"
+"slot closes ahead of its queued reports|engine.cpp|s/(checkpoint\(\*dp, j, l\); \}\};\n            \})\);/\$1, true);/|test_engine|[CP-PRIO] a slot closes only after the reports queued before it"
 "Ref22 training cost dropped|engine.cpp|s/A\(de\.e\)\.add\(\"training_cpu_ms\", modelMs\(train_ops\)\);//; s/A\(e\)\.add\(\"training_cpu_ms\", t\.ms\(\)\);/(void)t;/|test_paper_trace|Ref22 reports its training CPU"
 
 )
