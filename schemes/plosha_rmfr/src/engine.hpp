@@ -194,6 +194,10 @@ struct InstanceRecord {
     int epoch = 0, domain = 0, m = 0;
     double risk = 0, j_obs = 0;
     double c_cp = 0, c_rec = 0;  // measured C^cp(m), C^rec(m) of this instance
+    int owner = -1;
+    double plan_b = 0;                // b_i(t) used to select m
+    double beta_rec = 0;              // per-report reconstruction cost in b_i(t) (ms)
+    double per_report = 0;            // per-report cost measured in this instance (ms)
 };
 
 class Simulation {

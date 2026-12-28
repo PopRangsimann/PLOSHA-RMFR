@@ -1115,11 +1115,11 @@ micro-slot is approximated by $N_{i,e}/m$.
 The risk-weighted reconstruction coefficient is
 \begin{equation}
 b_i(t)=Risk_{\ell}(t)
-\beta_{\mathrm{rec}}N_{i,e},
+\beta_{\mathrm{rec},\ell}N_{i,e},
 \label{eq:partition-recovery}
 \end{equation}
-where $\beta_{\mathrm{rec}}>0$ represents the
-per-report reconstruction cost, including
+where $\beta_{\mathrm{rec},\ell}>0$ represents the
+per-report reconstruction cost at $F_{\ell}$ (measured there, smoothed with the factor $\alpha$ of Phase~II, and calibrated until the first measurement), including
 retransmission, authentication, and cryptographic
 transformation. All coefficients use a common
 normalized cost unit.
@@ -3923,7 +3923,7 @@ The partitioning cost coefficients are
 calibrated using separate development traces
 and measured computation, communication,
 storage, and reconstruction costs.
-All parameters were fixed before test evaluation, except the fog speed: it was changed from host core $/1000$ to $/500$ after a preliminary full run showed the slowest fog nodes overloaded even without failures. Every scheme uses the same value. The rule that returns a domain to its registered node after an outage was also added after preliminary full runs. After a later full run, checkpoints were given priority over waiting reports.
+All parameters were fixed before test evaluation, except the fog speed: it was changed from host core $/1000$ to $/500$ after a preliminary full run showed the slowest fog nodes overloaded even without failures. Every scheme uses the same value. The rule that returns a domain to its registered node after an outage was also added after preliminary full runs. After a later full run, checkpoints were given priority over waiting reports, and $\beta_{\mathrm{rec},\ell}$ was changed from one calibrated constant to the cost measured at the owner.
 
 \textit{Statistical Analysis.}
 Each configuration uses 30 independent runs

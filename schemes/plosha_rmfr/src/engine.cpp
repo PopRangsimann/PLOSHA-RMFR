@@ -229,7 +229,7 @@ struct DE {           // domain-epoch (i, e)
     double t_freeze = -1;                       // time I_rec was frozen for finalization
     RecoveryMode mode = RecoveryMode::Normal;   // last executed recovery mode
     OpCounts train_ops_pending;                 // Ref22 training operations inside the current decision
-    double plan_cap = 0, plan_risk = 0, plan_a = 0, plan_b = 0, plan_cpu_ms = 0;
+    double plan_cap = 0, plan_risk = 0, plan_a = 0, plan_b = 0, plan_beta_rec = 0, plan_cpu_ms = 0;
     double c_cp = 0.0;            // measured checkpoint cost (ms)
     double rec_cost_sum = 0.0;    // sum over admissions of measured per-report cost (ms)
     int64_t rec_cost_n = 0;
@@ -362,6 +362,7 @@ struct Simulation::Impl {
     double end_time = 0.0;
     int sensors_per_domain = 0;
     std::vector<InstanceRecord> instances;
+    std::map<int, double> owner_rec_cost;  // smoothed per-report reconstruction cost (ms) measured per owner
     double run_rec_sum = 0.0;
     int64_t run_rec_n = 0;
 
@@ -880,6 +881,9 @@ struct Simulation::Impl {
         de.plan_cap = p.cap;
         de.plan_risk = p.risk;
         PartitionCosts c = ctx.cal.costs;
+        // beta_rec of this owner: measured there, calibrated until then.
+        if (const auto it = owner_rec_cost.find(d.owner); it != owner_rec_cost.end()) c.beta_rec = it->second;
+        de.plan_beta_rec = c.beta_rec;
         de.plan_a = cfg.slot_policy == SlotPolicy::RiskOnly ? slotOverheadRiskOnly(c)
                                                             : slotOverhead(p.cap, c);
         de.plan_b = reconstructionCoefficient(p.risk, static_cast<double>(N), c);
@@ -2548,11 +2552,16 @@ struct Simulation::Impl {
         if (de.rec_cost_n == 0) a.add("instances_without_admission", 1);
         const double per_report = de.rec_cost_n > 0 ? de.rec_cost_sum / de.rec_cost_n
                                                     : (run_rec_n > 0 ? run_rec_sum / run_rec_n : 0.0);
+        if (de.rec_cost_n > 0) {
+            const auto [it, first] = owner_rec_cost.try_emplace(de.owner, per_report);
+            if (!first) it->second = w2.alpha * per_report + (1.0 - w2.alpha) * it->second;
+        }
         const double c_rec = N * per_report / de.m;
         a.sample("c_cp", de.c_cp);
         a.sample("c_rec", c_rec);
         a.sample("j_obs", de.c_cp + de.plan_risk * c_rec);
-        instances.push_back({de.e, de.i, de.m, de.plan_risk, de.c_cp + de.plan_risk * c_rec, de.c_cp, c_rec});
+        instances.push_back({de.e, de.i, de.m, de.plan_risk, de.c_cp + de.plan_risk * c_rec, de.c_cp, c_rec,
+                             de.owner, de.plan_b, de.plan_beta_rec, per_report});
         int64_t miss = 0;
         double incl_sum = 0;
         int64_t incl_n = 0;

@@ -634,6 +634,40 @@ int main() {
         ASSERT_EQ(r.audit.nonzero_sum_errors, 0, "[CP-PRIO] sums stay exact");
     }
 
+    TEST_SECTION("b_i uses the per-report cost measured at the owner (tex 1116-1120)");
+    {
+        for (SlotPolicy pol : {SlotPolicy::Adaptive, SlotPolicy::RiskOnly}) {
+            RunConfig c = small(6);
+            c.slot_policy = pol;
+            c.speed_multiplier = 0.5;  // measured cost differs clearly from the calibrated one
+            Simulation s(c, ctx, 4);
+            s.run();
+            std::map<std::pair<int, int>, InstanceRecord> rec;
+            for (const auto& x : s.instances()) rec[{x.domain, x.epoch}] = x;
+            ASSERT_EQ(rec.size(), size_t{30}, "[BETA-REC] one record per domain-epoch");
+            const double alpha = phase2Weights().alpha;
+            bool calibrated = true, smoothed = true, differs = true;
+            for (int i = 0; i < c.num_fog_nodes; ++i) {
+                double est = 0;
+                for (int e = 0; e < c.num_epochs; ++e) {
+                    const InstanceRecord& x = rec.at({i, e});
+                    // Planned before epoch e-1 is finalized: epochs up to e-2 are known.
+                    if (e >= 2) {
+                        const double y = rec.at({i, e - 2}).per_report;
+                        est = e == 2 ? y : alpha * y + (1 - alpha) * est;
+                        smoothed &= std::fabs(x.beta_rec - est) <= 1e-9 * est;
+                    } else {
+                        calibrated &= x.beta_rec == refcal.costs.beta_rec;
+                    }
+                }
+                differs &= std::fabs(est / refcal.costs.beta_rec - 1) > 0.05;
+            }
+            ASSERT(calibrated, "[BETA-REC] calibrated cost before the first measurement");
+            ASSERT(smoothed, "[BETA-REC] smoothed measured cost of the owner afterwards");
+            ASSERT(differs, "[BETA-REC] measured cost differs from the calibrated constant in this scenario");
+        }
+    }
+
     TEST_SECTION("Paper protocol checks inside the engine");
     {
         // Two outages per epoch: status reports, assessment scope, manifests,
