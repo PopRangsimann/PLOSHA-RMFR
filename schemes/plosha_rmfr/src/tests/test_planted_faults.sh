@@ -82,6 +82,7 @@ MUTATIONS=(
 "checkpoints wait behind reports|engine.cpp|s/\}, \/\*priority=\*\/true\);/}, false);/|test_engine|[CP-PRIO] no waiting report is served before a checkpoint"
 "slot closes ahead of its queued reports|engine.cpp|s/(checkpoint\(\*dp, j, l\); \}\};\n            \})\);/\$1, true);/|test_engine|[CP-PRIO] a slot closes only after the reports queued before it"
 "measured reconstruction cost ignored|engine.cpp|s/it != owner_rec_cost\.end\(\)\) c\.beta_rec = it->second;/it != owner_rec_cost.end()) (void)it;/|test_engine|[BETA-REC] smoothed measured cost of the owner afterwards"
+"prior risk ignored|engine.cpp|s/std::max\(p\.risk, RISK_PRIOR\)/p.risk/|test_engine|[R0] b = max(Risk, r_0) beta_rec N"
 "Ref22 training cost dropped|engine.cpp|s/A\(de\.e\)\.add\(\"training_cpu_ms\", modelMs\(train_ops\)\);//; s/A\(e\)\.add\(\"training_cpu_ms\", t\.ms\(\)\);/(void)t;/|test_paper_trace|Ref22 reports its training CPU"
 
 )

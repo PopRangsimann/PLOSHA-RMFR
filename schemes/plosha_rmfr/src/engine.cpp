@@ -886,7 +886,7 @@ struct Simulation::Impl {
         de.plan_beta_rec = c.beta_rec;
         de.plan_a = cfg.slot_policy == SlotPolicy::RiskOnly ? slotOverheadRiskOnly(c)
                                                             : slotOverhead(p.cap, c);
-        de.plan_b = reconstructionCoefficient(p.risk, static_cast<double>(N), c);
+        de.plan_b = reconstructionCoefficient(std::max(p.risk, RISK_PRIOR), static_cast<double>(N), c);
         de.m = cfg.slot_policy == SlotPolicy::Fixed ? cfg.fixed_m
                                                     : optimalSlots(de.plan_a, de.plan_b, cfg.m_max);
         if (de.m < 1 || de.m > std::max(cfg.m_max, cfg.fixed_m))

@@ -668,6 +668,26 @@ int main() {
         }
     }
 
+    TEST_SECTION("b_i uses at least the prior risk r_0 (tex 1116-1120)");
+    {
+        for (SlotPolicy pol : {SlotPolicy::Adaptive, SlotPolicy::RiskOnly}) {
+            RunConfig c = small(3);
+            c.slot_policy = pol;
+            Simulation s(c, ctx, 4);
+            s.run();
+            const double n = 2.0 * c.num_sensors / c.num_fog_nodes;
+            bool formula = true, idle_seen = false, durable = true;
+            for (const auto& x : s.instances()) {
+                formula &= std::fabs(x.plan_b - std::max(x.risk, RISK_PRIOR) * x.beta_rec * n) <= 1e-9 * x.plan_b;
+                if (x.epoch == 0 && x.risk == 0) idle_seen = true;
+                if (x.epoch == 0) durable &= x.m > 1;
+            }
+            ASSERT(idle_seen, "[R0] Risk = 0 before the first measurement");
+            ASSERT(formula, "[R0] b = max(Risk, r_0) beta_rec N");
+            ASSERT(durable, "[R0] the first epoch has more than one micro-slot");
+        }
+    }
+
     TEST_SECTION("Paper protocol checks inside the engine");
     {
         // Two outages per epoch: status reports, assessment scope, manifests,

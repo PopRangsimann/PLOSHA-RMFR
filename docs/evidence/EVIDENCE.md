@@ -47,6 +47,7 @@ Each fix has one version of the behaviour (the tex's), a hard check that fails o
 | ADD-1 | 1891-1901 | Ownership changes through failover. Since 2026-12-26 the paper also returns a domain to its registered node after an outage of that node; a domain moved off an overloaded node stays. | Every run's audit: sum of ownership generations = failovers + returns; T4 [OWNER], [FAILBACK]; planted: no return, return to an overloaded node, return without a new generation |
 | S-III4p | 1387 | Added 2026-12-28, after run 8: a node serves checkpoint jobs before waiting reports; the slot-closing job stays in FIFO order. | T4 [CP-PRIO]; planted: checkpoint back in FIFO order, slot closed ahead of its reports |
 | EQ-1116 | 1116-1124 | Changed 2026-12-28, after run 8: the reconstruction cost in b_i is the one measured at the owner (EWMA, Phase II alpha), calibrated until the first measurement. | T4 [BETA-REC]; planted: measured cost ignored |
+| EQ-1116 | 1116-1124, 3902 | Added 2026-12-28, after run 8: prior risk r_0 = 0.1 (one node in ten may fail in an epoch) as the lower bound of Risk in b_i. | T4 [R0]; T14 reads r_0 from the table; planted: prior ignored |
 
 Inserting the table moved every tex line after 3888 by 33; all `tex N` citations in code and matrix were shifted and
 T14 pins each one to its text. The tex compiles with the table (pdflatex, TeX Live 2023); it reports one existing

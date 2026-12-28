@@ -1114,14 +1114,14 @@ reconstruction exposure of a single uncheckpointed
 micro-slot is approximated by $N_{i,e}/m$.
 The risk-weighted reconstruction coefficient is
 \begin{equation}
-b_i(t)=Risk_{\ell}(t)
+b_i(t)=\max\{Risk_{\ell}(t),r_0\}
 \beta_{\mathrm{rec},\ell}N_{i,e},
 \label{eq:partition-recovery}
 \end{equation}
 where $\beta_{\mathrm{rec},\ell}>0$ represents the
 per-report reconstruction cost at $F_{\ell}$ (measured there, smoothed with the factor $\alpha$ of Phase~II, and calibrated until the first measurement), including
 retransmission, authentication, and cryptographic
-transformation. All coefficients use a common
+transformation, and $r_0\in(0,1]$ is the prior risk assumed before failures or load are observed. All coefficients use a common
 normalized cost unit.
 
 The optimal aggregation granularity is
@@ -3899,7 +3899,7 @@ analysis.
 \midrule
 Workload & $\Delta=60$\,s; 2 reports per sensor per epoch; 100 sensors per node \\
 Heterogeneity & capability ratio 5:1; fog speed = host core $/500$ \\
-Partitioning & $m^*\in[1,16]$ ($[1,20]$ in Exp.~4); fixed $m=8$ \\
+Partitioning & $m^*\in[1,16]$ ($[1,20]$ in Exp.~4); fixed $m=8$; $r_0=0.1$ \\
 Network & sensor--fog 5\,ms, fog--cloud 20\,ms, KRM 10\,ms; 100\,Mbit/s uplink \\
 Timing & heartbeat 1\,s, $T_{hb}=3$\,s; telemetry 5\,s (fresh 10\,s); $T_{cp}=2$\,s \\
  & $T_{rec}=30$\,s; $T_{cool}=5$\,s; assessment every 5\,s \\
@@ -3923,7 +3923,7 @@ The partitioning cost coefficients are
 calibrated using separate development traces
 and measured computation, communication,
 storage, and reconstruction costs.
-All parameters were fixed before test evaluation, except the fog speed: it was changed from host core $/1000$ to $/500$ after a preliminary full run showed the slowest fog nodes overloaded even without failures. Every scheme uses the same value. The rule that returns a domain to its registered node after an outage was also added after preliminary full runs. After a later full run, checkpoints were given priority over waiting reports, and $\beta_{\mathrm{rec},\ell}$ was changed from one calibrated constant to the cost measured at the owner.
+All parameters were fixed before test evaluation, except the fog speed: it was changed from host core $/1000$ to $/500$ after a preliminary full run showed the slowest fog nodes overloaded even without failures. Every scheme uses the same value. The rule that returns a domain to its registered node after an outage was also added after preliminary full runs. After a later full run, checkpoints were given priority over waiting reports, and $\beta_{\mathrm{rec},\ell}$ was changed from one calibrated constant to the cost measured at the owner. The prior risk $r_0$ was added at the same time; its value assumes that one node in ten may fail in an epoch.
 
 \textit{Statistical Analysis.}
 Each configuration uses 30 independent runs

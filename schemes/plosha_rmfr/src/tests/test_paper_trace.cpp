@@ -664,7 +664,7 @@ int main() {
             g(SENSORS_PER_NODE) + " sensors per node",
             "capability ratio " + g(HETEROGENEITY_RATIO) + ":1",
             "host core $/" + g(1.0 / FOG_SPEED_SCALE) + "$",
-            "m^*\\in[1," + g(M_MAX) + "]$ ($[1," + g(M_MAX_SENSITIVITY) + "]$ in Exp.~4); fixed $m=" + g(FIXED_M) + "$",
+            "m^*\\in[1," + g(M_MAX) + "]$ ($[1," + g(M_MAX_SENSITIVITY) + "]$ in Exp.~4); fixed $m=" + g(FIXED_M) + "$; $r_0=" + g(RISK_PRIOR) + "$",
             "sensor--fog " + g(NET_SENSOR_FOG_S * 1000) + "\\,ms, fog--cloud " + g(NET_FOG_CLOUD_S * 1000) +
                 "\\,ms, KRM " + g(NET_KRM_S * 1000) + "\\,ms; " + g(LINK_BYTES_PER_S * 8 / 1e6) + "\\,Mbit/s uplink",
             "heartbeat " + g(HEARTBEAT_INTERVAL_S) + "\\,s, $T_{hb}=" + g(T_HB_S) + "$\\,s; telemetry " +

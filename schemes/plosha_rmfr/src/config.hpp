@@ -66,6 +66,11 @@ constexpr double ASSESS_INTERVAL_S = 5.0;   // periodic RMFR assessment
 constexpr double DELEGATION_LEAD_S = 0.1;   // a delegated slot must start after this
 constexpr double IW_EPSILON = 1e-9;         // epsilon of I_W (Exp2)
 constexpr double C0 = 0.1;                  // capacity floor c_0 of a_i(t)
+// Prior risk r_0 of b_i(t). Risk is 0 until failures or load are observed,
+// which would leave a domain without a checkpoint (m* = 1). r_0 assumes that
+// one node in ten may fail in an epoch: the round value in the middle of the
+// 2-20% range Exp3 covers. Added after a full run; no other value was tried.
+constexpr double RISK_PRIOR = 0.1;
 
 // --- Phase II / IV / V weights --------------------------------------------
 inline PhaseIIWeights phase2Weights() {
